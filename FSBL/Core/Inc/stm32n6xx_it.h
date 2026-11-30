@@ -58,6 +58,7 @@ void PendSV_Handler(void);
 void SysTick_Handler(void);
 void DCMIPP_IRQHandler(void);
 void JPEG_IRQHandler(void);
+void HPDMA1_Channel15_IRQHandler(void);
 void USB1_OTG_HS_IRQHandler(void);
 void CSI_IRQHandler(void);
 /* USER CODE BEGIN EFP */

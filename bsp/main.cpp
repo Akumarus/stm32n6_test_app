@@ -113,9 +113,10 @@ extern "C" int main(void)
   delay_usb(2000);
   /* 1) питание и reset камеры */
   camera_hw_reset();
+  MX_DCMIPP_Init();
   SystemIsolation_Config();
 
-  MX_DCMIPP_Init();
+  
   __HAL_DCMIPP_CSI_ENABLE_IT(CSI, DCMIPP_CSI_IT_SOF0 | DCMIPP_CSI_IT_EOF0);
 
   uint32_t data = 0xFF;

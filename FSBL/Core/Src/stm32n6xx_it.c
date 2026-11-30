@@ -56,6 +56,7 @@
 
 /* External variables --------------------------------------------------------*/
 extern DCMIPP_HandleTypeDef hdcmipp;
+extern DMA_HandleTypeDef handle_HPDMA1_Channel15;
 extern JPEG_HandleTypeDef hjpeg;
 extern PCD_HandleTypeDef hpcd_USB_OTG_HS1;
 /* USER CODE BEGIN EV */
@@ -241,6 +242,20 @@ void JPEG_IRQHandler(void)
   /* USER CODE BEGIN JPEG_IRQn 1 */
 
   /* USER CODE END JPEG_IRQn 1 */
+}
+
+/**
+  * @brief This function handles HPDMA1 Channel 15 global interrupt.
+  */
+void HPDMA1_Channel15_IRQHandler(void)
+{
+  /* USER CODE BEGIN HPDMA1_Channel15_IRQn 0 */
+
+  /* USER CODE END HPDMA1_Channel15_IRQn 0 */
+  HAL_DMA_IRQHandler(&handle_HPDMA1_Channel15);
+  /* USER CODE BEGIN HPDMA1_Channel15_IRQn 1 */
+
+  /* USER CODE END HPDMA1_Channel15_IRQn 1 */
 }
 
 /**
