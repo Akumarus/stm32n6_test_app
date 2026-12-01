@@ -46,7 +46,7 @@ extern "C" int main(void)
     HAL_RIF_RISC_SetSlaveSecureAttributes(RIF_RCC_PERIPH_INDEX_HPDMA1,
                                           RIF_ATTRIBUTE_SEC | RIF_ATTRIBUTE_PRIV);
     MX_HPDMA1_Init();
-    MX_I2C1_Init();
+    I2c1::Init();
     Cdc::Init();
     Csi::Init();
 
@@ -64,9 +64,7 @@ extern "C" int main(void)
     SystemIsolation_Config();
 
     uint32_t data = 0xFF;
-    static I2c i2c1(hi2c1, 1000);
-    i2c1.Init();
-    static Sccb sccb(i2c1, 0x34);
+    static Sccb sccb(0x34);
     static Imx335 imx335(sccb);
     data = imx335.ReadId();
     auto res = imx335.Init();

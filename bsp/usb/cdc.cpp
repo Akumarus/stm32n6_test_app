@@ -21,7 +21,7 @@ void Cdc::Init()
     MX_USB1_OTG_HS_PCD_Init();
     MX_USBX_Init();
     HAL_PCD_Start(&hpcd_USB_OTG_HS1);
-    delay_usb(2000);
+    delay_usb(1000);
 }
 
 Cdc::Status Cdc::read(uint8_t *buf, uint32_t len)
