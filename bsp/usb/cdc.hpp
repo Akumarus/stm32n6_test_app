@@ -13,12 +13,11 @@ class Cdc {
         Done = 1,
     };
 
-    Cdc(UX_SLAVE_CLASS_CDC_ACM *cdc);
-    ~Cdc() {}
+    Cdc() = delete;
 
-    Status read(uint8_t *buf, uint32_t len);
-    Status write(uint8_t *buf, uint32_t len);
+    static void Init();
+    static Status read(uint8_t *buf, uint32_t len);
+    static Status write(uint8_t *buf, uint32_t len);
 
   private:
-    UX_SLAVE_CLASS_CDC_ACM *cdc;
 };

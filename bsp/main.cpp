@@ -15,7 +15,6 @@ UINT MX_USBX_Init(void);
 }
 
 extern PCD_HandleTypeDef hpcd_USB_OTG_HS1;
-extern UX_SLAVE_CLASS_CDC_ACM *cdc;
 
 #include "csi.hpp"
 #include "dcmipp.h"
@@ -81,14 +80,10 @@ extern "C" int main(void)
                                           RIF_ATTRIBUTE_SEC | RIF_ATTRIBUTE_PRIV);
     MX_HPDMA1_Init();
     MX_I2C1_Init();
-    MX_USB1_OTG_HS_PCD_Init();
-    MX_USBX_Init();
-
-    HAL_PCD_Start(&hpcd_USB_OTG_HS1);
-    delay_usb(2000);
+    Cdc::Init();
+    Csi::Init();
     /* 1) питание и reset камеры */
     camera_hw_reset();
-    Csi::Init();
 
     __HAL_RCC_RIFSC_CLK_ENABLE();
     HAL_RIF_RISC_SetSlaveSecureAttributes(RIF_RISC_PERIPH_INDEX_JPEG,
@@ -101,10 +96,6 @@ extern "C" int main(void)
 
     memset(frame_buf, 0x55, FRAME_SIZE);
 
-    HAL_NVIC_SetPriority(HPDMA1_Channel14_IRQn, 6, 0);
-    HAL_NVIC_EnableIRQ(HPDMA1_Channel14_IRQn);
-    HAL_NVIC_SetPriority(HPDMA1_Channel15_IRQn, 7, 0);
-    HAL_NVIC_EnableIRQ(HPDMA1_Channel15_IRQn);
     SystemIsolation_Config();
 
     uint32_t data = 0xFF;
@@ -117,7 +108,6 @@ extern "C" int main(void)
     (void)data;
     (void)res;
 
-    static Cdc usbCdc(cdc);
     // imx335.EnableTestPattern(2);
 
     imx335.SetStream(true);
@@ -155,14 +145,14 @@ extern "C" int main(void)
         }
 
         if (tx == SEND_HDR) {
-            auto res = usbCdc.write(reinterpret_cast<uint8_t *>(&hdr), sizeof(hdr));
+            auto res = Cdc::write(reinterpret_cast<uint8_t *>(&hdr), sizeof(hdr));
             switch (res) {
                 case Cdc::Status::Done: tx = SEND_DATA; break;
                 case Cdc::Status::Error: tx = IDLE; break;
                 default: break;
             }
         } else if (tx == SEND_DATA) {
-            auto res = usbCdc.write(jpeg_out, jpeg_len);
+            auto res = Cdc::write(jpeg_out, jpeg_len);
             switch (res) {
                 case Cdc::Done:
                 case Cdc::Error: tx = IDLE; break;
