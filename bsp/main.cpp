@@ -36,39 +36,6 @@ volatile uint32_t cnt_vsync, cnt_frame, cnt_err, cnt_pipe_err, cnt_sof, cnt_eof,
 volatile uint32_t last_err;
 volatile uint32_t cnt_jpeg, cnt_jpeg_err, last_jpeg_err;
 
-static void delay_usb(uint32_t ms)
-{
-    uint32_t t = HAL_GetTick();
-    while (HAL_GetTick() - t < ms)
-        ux_system_tasks_run();
-}
-
-/* Питание и сброс камеры (последовательность из BSP_CAMERA_HwReset примера ST):
-   PC8 = питание 2V8, PD2 = reset */
-static void camera_hw_reset(void)
-{
-    GPIO_InitTypeDef g = {0};
-    __HAL_RCC_GPIOC_CLK_ENABLE();
-    __HAL_RCC_GPIOD_CLK_ENABLE();
-
-    g.Mode = GPIO_MODE_OUTPUT_PP;
-    g.Pull = GPIO_NOPULL;
-    g.Speed = GPIO_SPEED_FREQ_LOW;
-    g.Pin = GPIO_PIN_8;
-    HAL_GPIO_Init(GPIOC, &g);
-    g.Pin = GPIO_PIN_2;
-    HAL_GPIO_Init(GPIOD, &g);
-
-    HAL_GPIO_WritePin(GPIOC, GPIO_PIN_8, GPIO_PIN_RESET);
-    delay_usb(100);
-    HAL_GPIO_WritePin(GPIOD, GPIO_PIN_2, GPIO_PIN_RESET);
-    delay_usb(100);
-    HAL_GPIO_WritePin(GPIOC, GPIO_PIN_8, GPIO_PIN_SET);
-    delay_usb(100);
-    HAL_GPIO_WritePin(GPIOD, GPIO_PIN_2, GPIO_PIN_SET);
-    delay_usb(100);
-}
-
 extern "C" int main(void)
 {
     HAL_Init();
@@ -82,8 +49,6 @@ extern "C" int main(void)
     MX_I2C1_Init();
     Cdc::Init();
     Csi::Init();
-    /* 1) питание и reset камеры */
-    camera_hw_reset();
 
     __HAL_RCC_RIFSC_CLK_ENABLE();
     HAL_RIF_RISC_SetSlaveSecureAttributes(RIF_RISC_PERIPH_INDEX_JPEG,
@@ -111,7 +76,6 @@ extern "C" int main(void)
     // imx335.EnableTestPattern(2);
 
     imx335.SetStream(true);
-    delay_usb(20);
     Csi::StartCapture((uint32_t)frame_buf);
 
     /* Протокол по USB CDC: заголовок 16 байт + JPEG (little-endian)
