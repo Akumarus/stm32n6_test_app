@@ -17,6 +17,7 @@ UINT MX_USBX_Init(void);
 extern PCD_HandleTypeDef hpcd_USB_OTG_HS1;
 extern UX_SLAVE_CLASS_CDC_ACM *cdc;
 
+#include "csi.hpp"
 #include "dcmipp.h"
 #include "i2c.hpp"
 #include "imx335.hpp"
@@ -37,32 +38,6 @@ volatile uint32_t cnt_vsync, cnt_frame, cnt_err, cnt_pipe_err, cnt_sof, cnt_eof,
 volatile uint32_t last_err;
 volatile uint32_t cnt_jpeg, cnt_jpeg_err, last_jpeg_err;
 
-extern "C" {
-void HAL_DCMIPP_PIPE_VsyncEventCallback(DCMIPP_HandleTypeDef *h, uint32_t pipe) { cnt_vsync++; }
-void HAL_DCMIPP_PIPE_FrameEventCallback(DCMIPP_HandleTypeDef *h, uint32_t pipe)
-{
-    cnt_frame++;
-    if (pipe == DCMIPP_PIPE1)
-        frame_ready = true;
-}
-void HAL_DCMIPP_PIPE_ErrorCallback(DCMIPP_HandleTypeDef *h, uint32_t pipe)
-{
-    cnt_pipe_err++;
-    last_err = h->ErrorCode;
-}
-void HAL_DCMIPP_ErrorCallback(DCMIPP_HandleTypeDef *h)
-{
-    cnt_err++;
-    last_err = h->ErrorCode;
-}
-void HAL_DCMIPP_CSI_StartOfFrameEventCallback(DCMIPP_HandleTypeDef *h, uint32_t vc) { cnt_sof++; }
-void HAL_DCMIPP_CSI_EndOfFrameEventCallback(DCMIPP_HandleTypeDef *h, uint32_t vc) { cnt_eof++; }
-void HAL_DCMIPP_CSI_LineErrorCallback(DCMIPP_HandleTypeDef *h, uint32_t lane)
-{
-    cnt_lerr++;
-    last_err = h->ErrorCode;
-}
-}
 static void delay_usb(uint32_t ms)
 {
     uint32_t t = HAL_GetTick();
@@ -150,7 +125,8 @@ extern "C" int main(void)
 
     /* Захват по одному кадру. В SNAPSHOT режиме DCMIPP сам останавливает пайп
        после конца кадра (PipeState -> READY), поэтому буфер можно кодировать
-       без гонки с записью. Каждый следующий кадр "взводим" этим лямбда-хелпером. */
+       без гонки с записью. Каждый следующий кадр "взводим" этим
+       лямбда-хелпером. */
     auto start_capture = []() {
         frame_ready = false;
         if (HAL_DCMIPP_CSI_PIPE_Start(&hdcmipp, DCMIPP_PIPE1, DCMIPP_VIRTUAL_CHANNEL0,
@@ -181,19 +157,13 @@ extern "C" int main(void)
 
         if (frame_ready && tx == IDLE) {
             frame_ready = false;
-
-            /* Кадр уже полностью в frame_buf, DCMIPP остановлен. */
             jpeg_len = jpeg.Encode((const uint16_t *)frame_buf, jpeg_out, sizeof(jpeg_out));
-
-            /* Сразу готовим следующий кадр: он будет сниматься, пока идёт USB-передача. */
             start_capture();
-
             if (jpeg_len) {
                 cnt_jpeg++;
                 hdr = {{'J', 'P', 'G', '1'}, FRAME_W, FRAME_H, jpeg_len, frame_id++};
                 tx = SEND_HDR;
             } else {
-                /* при ошибке кодирования кадр просто пропускаем */
                 cnt_jpeg_err++;
                 last_jpeg_err = jpeg.LastError();
             }
