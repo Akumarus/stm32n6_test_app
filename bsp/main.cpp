@@ -19,19 +19,19 @@ extern "C" int main(void)
 {
     HAL_Init();
     SystemClock_Config();
-
     MX_GPIO_Init();
-    __HAL_RCC_HPDMA1_CLK_ENABLE();
-    HAL_RIF_RISC_SetSlaveSecureAttributes(RIF_RCC_PERIPH_INDEX_HPDMA1,
-                                          RIF_ATTRIBUTE_SEC | RIF_ATTRIBUTE_PRIV);
     MX_HPDMA1_Init();
-    I2c1::Init();
     Cdc::Init();
     Csi::Init();
+    I2c1::Init();
 
-    __HAL_RCC_RIFSC_CLK_ENABLE();
-    HAL_RIF_RISC_SetSlaveSecureAttributes(RIF_RISC_PERIPH_INDEX_JPEG,
-                                          RIF_ATTRIBUTE_SEC | RIF_ATTRIBUTE_PRIV);
+    /* Инициализация камеры imx335 */
+    static Sccb<I2c1> sccb;
+    static Imx335 imx335(sccb);
+    imx335.Init();
+    imx335.SetStream(true);
+
+    Csi::StartCapture((uint32_t)frame_buf);
 
     static Jpeg jpeg;
     static uint8_t jpeg_out[100 * 1024] __attribute__((aligned(32)));
@@ -41,15 +41,6 @@ extern "C" int main(void)
     memset(frame_buf, 0x55, FRAME_SIZE);
 
     SystemIsolation_Config();
-
-    static Sccb<I2c1> sccb;
-    static Imx335 imx335(sccb);
-    imx335.Init();
-
-    // imx335.EnableTestPattern(2);
-
-    imx335.SetStream(true);
-    Csi::StartCapture((uint32_t)frame_buf);
 
     /* Протокол по USB CDC: заголовок 16 байт + JPEG (little-endian)
        magic 'JPG1' (4) | width u16 | height u16 | size u32 | frame_id u32 */
