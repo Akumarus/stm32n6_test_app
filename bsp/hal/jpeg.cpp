@@ -10,7 +10,8 @@ static uint32_t g_outCap = 0; // размер выходного буфера
 static volatile bool g_overflow = false;
 static volatile uint32_t g_halErr = 0;
 
-extern "C" void HAL_JPEG_GetDataCallback(JPEG_HandleTypeDef *h, uint32_t n) {
+extern "C" void HAL_JPEG_GetDataCallback(JPEG_HandleTypeDef *h, uint32_t n)
+{
     (void)h;
     (void)n;
     if (g_self)
@@ -19,14 +20,16 @@ extern "C" void HAL_JPEG_GetDataCallback(JPEG_HandleTypeDef *h, uint32_t n) {
 
 static volatile bool g_done = false;
 
-extern "C" void HAL_JPEG_EncodeCpltCallback(JPEG_HandleTypeDef *h) {
+extern "C" void HAL_JPEG_EncodeCpltCallback(JPEG_HandleTypeDef *h)
+{
     (void)h;
     g_done = true;
 }
 
 /* HAL вызывает этот колбэк, когда выходной буфер заполнен или кодирование
    завершено. Суммируем фактическую длину JPEG. */
-extern "C" void HAL_JPEG_DataReadyCallback(JPEG_HandleTypeDef *h, uint8_t *p, uint32_t len) {
+extern "C" void HAL_JPEG_DataReadyCallback(JPEG_HandleTypeDef *h, uint8_t *p, uint32_t len)
+{
     (void)h;
     (void)p;
     if (g_outLen + len > g_outCap) {
@@ -38,7 +41,8 @@ extern "C" void HAL_JPEG_DataReadyCallback(JPEG_HandleTypeDef *h, uint8_t *p, ui
 
 extern "C" void HAL_JPEG_ErrorCallback(JPEG_HandleTypeDef *h) { g_halErr = h->ErrorCode; }
 
-bool Jpeg::Init(uint32_t w, uint32_t h, uint32_t q) {
+bool Jpeg::Init(uint32_t w, uint32_t h, uint32_t q)
+{
     if ((w % 16) || (h % 16) || w > MaxWidth || w == 0 || h == 0)
         return false;
 
@@ -64,7 +68,8 @@ bool Jpeg::Init(uint32_t w, uint32_t h, uint32_t q) {
 }
 
 /* Возвращает фактический размер JPEG или 0 при ошибке. */
-uint32_t Jpeg::Encode(const uint16_t *inp, uint8_t *out, uint32_t outSize) {
+uint32_t Jpeg::Encode(const uint16_t *inp, uint8_t *out, uint32_t outSize)
+{
     if (!inp || !out || rows == 0 || outSize < 16) {
         lastError = 0xFFFFFFFFu;
         return 0;
@@ -103,7 +108,8 @@ uint32_t Jpeg::Encode(const uint16_t *inp, uint8_t *out, uint32_t outSize) {
 }
 
 /* После ошибки/таймаута периферия остаётся в BUSY/ERROR, поэтому переинициализируем её. */
-void Jpeg::Recover() {
+void Jpeg::Recover()
+{
     HAL_JPEG_Abort(&hjpeg);
     hjpeg.ErrorCode = HAL_JPEG_ERROR_NONE;
     hjpeg.State = HAL_JPEG_STATE_READY;
@@ -112,7 +118,8 @@ void Jpeg::Recover() {
     }
 }
 
-void Jpeg::NextChunk() {
+void Jpeg::NextChunk()
+{
     row++;
     if (row < rows) {
         ConvertRow(row);
@@ -122,7 +129,8 @@ void Jpeg::NextChunk() {
     }
 }
 
-void Jpeg::rgb565ToRgb(uint16_t v, int &r, int &g, int &b) {
+void Jpeg::rgb565ToRgb(uint16_t v, int &r, int &g, int &b)
+{
     r = (v >> 11) & 0x1F;
     r = (r << 3) | (r >> 2);
     g = (v >> 5) & 0x3F;
@@ -132,7 +140,8 @@ void Jpeg::rgb565ToRgb(uint16_t v, int &r, int &g, int &b) {
 }
 
 /* Одна строка MCU 16xN: RGB565 -> YCbCr 4:2:0 (Y00 Y01 Y10 Y11 Cb Cr, 384 байта на MCU) */
-void Jpeg::ConvertRow(uint32_t rowIdx) {
+void Jpeg::ConvertRow(uint32_t rowIdx)
+{
     uint8_t *dst = chunk;
     const uint32_t my = rowIdx * 16;
     for (uint32_t mx = 0; mx < width; mx += 16) {

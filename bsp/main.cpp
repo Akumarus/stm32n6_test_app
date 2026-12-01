@@ -18,7 +18,8 @@ static uint8_t rx_buf[64];
 static ULONG rx_len;
 
 /* Чтение команд: возвращает число принятых байт (0 — пока нет данных) */
-uint32_t CdcAcm_Poll(uint8_t **data) {
+uint32_t CdcAcm_Poll(uint8_t **data)
+{
     if (cdc == UX_NULL)
         return 0;
     UINT s = ux_device_class_cdc_acm_read_run(cdc, rx_buf, sizeof(rx_buf), &rx_len);
@@ -30,7 +31,8 @@ uint32_t CdcAcm_Poll(uint8_t **data) {
 }
 
 /* Запись: вызывать, пока не вернёт 1 (всё отправлено) или -1 (ошибка) */
-int CdcAcm_WriteStep(uint8_t *buf, uint32_t len) {
+int CdcAcm_WriteStep(uint8_t *buf, uint32_t len)
+{
     static ULONG actual;
     if (cdc == UX_NULL)
         return -1;
@@ -64,27 +66,32 @@ volatile uint32_t cnt_jpeg, cnt_jpeg_err, last_jpeg_err;
 
 extern "C" {
 void HAL_DCMIPP_PIPE_VsyncEventCallback(DCMIPP_HandleTypeDef *h, uint32_t pipe) { cnt_vsync++; }
-void HAL_DCMIPP_PIPE_FrameEventCallback(DCMIPP_HandleTypeDef *h, uint32_t pipe) {
+void HAL_DCMIPP_PIPE_FrameEventCallback(DCMIPP_HandleTypeDef *h, uint32_t pipe)
+{
     cnt_frame++;
     if (pipe == DCMIPP_PIPE1)
         frame_ready = true;
 }
-void HAL_DCMIPP_PIPE_ErrorCallback(DCMIPP_HandleTypeDef *h, uint32_t pipe) {
+void HAL_DCMIPP_PIPE_ErrorCallback(DCMIPP_HandleTypeDef *h, uint32_t pipe)
+{
     cnt_pipe_err++;
     last_err = h->ErrorCode;
 }
-void HAL_DCMIPP_ErrorCallback(DCMIPP_HandleTypeDef *h) {
+void HAL_DCMIPP_ErrorCallback(DCMIPP_HandleTypeDef *h)
+{
     cnt_err++;
     last_err = h->ErrorCode;
 }
 void HAL_DCMIPP_CSI_StartOfFrameEventCallback(DCMIPP_HandleTypeDef *h, uint32_t vc) { cnt_sof++; }
 void HAL_DCMIPP_CSI_EndOfFrameEventCallback(DCMIPP_HandleTypeDef *h, uint32_t vc) { cnt_eof++; }
-void HAL_DCMIPP_CSI_LineErrorCallback(DCMIPP_HandleTypeDef *h, uint32_t lane) {
+void HAL_DCMIPP_CSI_LineErrorCallback(DCMIPP_HandleTypeDef *h, uint32_t lane)
+{
     cnt_lerr++;
     last_err = h->ErrorCode;
 }
 }
-static void delay_usb(uint32_t ms) {
+static void delay_usb(uint32_t ms)
+{
     uint32_t t = HAL_GetTick();
     while (HAL_GetTick() - t < ms)
         ux_system_tasks_run();
@@ -92,7 +99,8 @@ static void delay_usb(uint32_t ms) {
 
 /* Питание и сброс камеры (последовательность из BSP_CAMERA_HwReset примера ST):
    PC8 = питание 2V8, PD2 = reset */
-static void camera_hw_reset(void) {
+static void camera_hw_reset(void)
+{
     GPIO_InitTypeDef g = {0};
     __HAL_RCC_GPIOC_CLK_ENABLE();
     __HAL_RCC_GPIOD_CLK_ENABLE();
@@ -115,7 +123,8 @@ static void camera_hw_reset(void) {
     delay_usb(100);
 }
 
-extern "C" int main(void) {
+extern "C" int main(void)
+{
     HAL_Init();
     SystemClock_Config();
 
