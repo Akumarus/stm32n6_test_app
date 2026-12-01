@@ -8,41 +8,14 @@ extern "C" {
 #include "hpdma.h"
 #include "i2c.h"
 
+#include "cdc.hpp"
+
 extern "C" {
 UINT MX_USBX_Init(void);
 }
 
 extern PCD_HandleTypeDef hpcd_USB_OTG_HS1;
 extern UX_SLAVE_CLASS_CDC_ACM *cdc;
-static uint8_t rx_buf[64];
-static ULONG rx_len;
-
-/* Чтение команд: возвращает число принятых байт (0 — пока нет данных) */
-uint32_t CdcAcm_Poll(uint8_t **data)
-{
-    if (cdc == UX_NULL)
-        return 0;
-    UINT s = ux_device_class_cdc_acm_read_run(cdc, rx_buf, sizeof(rx_buf), &rx_len);
-    if (s == UX_STATE_NEXT && rx_len > 0) {
-        *data = rx_buf;
-        return rx_len;
-    }
-    return 0;
-}
-
-/* Запись: вызывать, пока не вернёт 1 (всё отправлено) или -1 (ошибка) */
-int CdcAcm_WriteStep(uint8_t *buf, uint32_t len)
-{
-    static ULONG actual;
-    if (cdc == UX_NULL)
-        return -1;
-    UINT s = ux_device_class_cdc_acm_write_run(cdc, buf, len, &actual);
-    if (s == UX_STATE_NEXT)
-        return 1;
-    if (s == UX_STATE_WAIT)
-        return 0;
-    return -1;
-}
 
 #include "dcmipp.h"
 #include "i2c.hpp"
@@ -149,7 +122,7 @@ extern "C" int main(void)
 
     static Jpeg jpeg;
     static uint8_t jpeg_out[100 * 1024] __attribute__((aligned(32)));
-    if (!jpeg.Init(FRAME_W, FRAME_H, 80))
+    if (!jpeg.Init(FRAME_W, FRAME_H, 60))
         Error_Handler();
 
     memset(frame_buf, 0x55, FRAME_SIZE);
@@ -171,6 +144,8 @@ extern "C" int main(void)
     auto res = imx335.Init();
     (void)data;
     (void)res;
+
+    static Cdc usbCdc(cdc);
     // imx335.EnableTestPattern(2);
 
     /* Захват по одному кадру. В SNAPSHOT режиме DCMIPP сам останавливает пайп
@@ -204,10 +179,6 @@ extern "C" int main(void)
     while (1) {
         ux_system_tasks_run();
 
-        uint8_t *p;
-        uint32_t n = CdcAcm_Poll(&p);
-        (void)n;
-
         if (frame_ready && tx == IDLE) {
             frame_ready = false;
 
@@ -229,16 +200,19 @@ extern "C" int main(void)
         }
 
         if (tx == SEND_HDR) {
-            int r = CdcAcm_WriteStep((uint8_t *)&hdr, sizeof(hdr));
-            if (r == 1)
-                tx = SEND_DATA;
-            else if (r < 0)
-                tx = IDLE;
+            auto res = usbCdc.write(reinterpret_cast<uint8_t *>(&hdr), sizeof(hdr));
+            switch (res) {
+                case Cdc::Status::Done: tx = SEND_DATA; break;
+                case Cdc::Status::Error: tx = IDLE; break;
+                default: break;
+            }
         } else if (tx == SEND_DATA) {
-            /* отправляем ровно jpeg_len байт и не трогаем jpeg_out до конца передачи */
-            int r = CdcAcm_WriteStep(jpeg_out, jpeg_len);
-            if (r != 0)
-                tx = IDLE;
+            auto res = usbCdc.write(jpeg_out, jpeg_len);
+            switch (res) {
+                case Cdc::Done:
+                case Cdc::Error: tx = IDLE; break;
+                default: break;
+            }
         }
     }
 }

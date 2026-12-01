@@ -1,0 +1,36 @@
+#include "cdc.hpp"
+#include "ux_api.h"
+#include "ux_device_class_cdc_acm.h"
+#include <cstdint>
+
+Cdc::Cdc(UX_SLAVE_CLASS_CDC_ACM *cdc) : cdc(cdc) {}
+
+Cdc::Status Cdc::read(uint8_t *buf, uint32_t len)
+{
+    auto res = Error;
+    if (cdc == UX_NULL) {
+        return res;
+    }
+
+    uint32_t retLen = 0;
+    uint16_t ret = ux_device_class_cdc_acm_read_run(cdc, buf, len, &retLen);
+    res = (ret == UX_STATE_NEXT && retLen > 0) ? Done : Wait;
+    return res;
+}
+
+Cdc::Status Cdc::write(uint8_t *buf, uint32_t len)
+{
+    auto res = Error;
+    if (cdc == UX_NULL) {
+        return res;
+    }
+
+    uint32_t retLen = 0;
+    uint16_t ret = _ux_device_class_cdc_acm_write_run(cdc, buf, len, &retLen);
+    if (ret == UX_STATE_NEXT) {
+        res = Done;
+    } else if (ret == UX_STATE_WAIT) {
+        res = Wait;
+    }
+    return res;
+}

@@ -56,12 +56,14 @@ target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/../bsp/imx335
     ${CMAKE_CURRENT_SOURCE_DIR}/../bsp/sccb
     ${CMAKE_CURRENT_SOURCE_DIR}/../bsp/hal
+    ${CMAKE_CURRENT_SOURCE_DIR}/../bsp/usb
 )
 
 # Add sources to executable
 target_sources(${CMAKE_PROJECT_NAME} PRIVATE
-    ${CMAKE_CURRENT_SOURCE_DIR}/../bsp/hal/i2c.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../bsp/hal/jpeg.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../bsp/hal/i2c.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../bsp/usb/cdc.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../bsp/sccb/sccb.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../bsp/main.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../bsp/imx335/imx335.cpp
