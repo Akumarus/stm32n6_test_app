@@ -1,23 +1,8 @@
 #include "main.h"
-#include "usb_otg.h"
-extern "C" {
-#include "ux_api.h"
-#include "ux_device_class_cdc_acm.h"
-}
+#include "cdc.hpp"
+#include "csi.hpp"
 #include "gpio.h"
 #include "hpdma.h"
-#include "i2c.h"
-
-#include "cdc.hpp"
-
-extern "C" {
-UINT MX_USBX_Init(void);
-}
-
-extern PCD_HandleTypeDef hpcd_USB_OTG_HS1;
-
-#include "csi.hpp"
-#include "dcmipp.h"
 #include "i2c.hpp"
 #include "imx335.hpp"
 #include "jpeg.hpp"
@@ -29,12 +14,6 @@ extern PCD_HandleTypeDef hpcd_USB_OTG_HS1;
 #define FRAME_H 480
 #define FRAME_SIZE (FRAME_W * FRAME_H * 2)
 static uint8_t *const frame_buf = (uint8_t *)0x34000000;
-// static uint8_t * const frame_buf = (uint8_t*)0x24000000;
-
-/* Диагностика */
-volatile uint32_t cnt_vsync, cnt_frame, cnt_err, cnt_pipe_err, cnt_sof, cnt_eof, cnt_lerr;
-volatile uint32_t last_err;
-volatile uint32_t cnt_jpeg, cnt_jpeg_err, last_jpeg_err;
 
 extern "C" int main(void)
 {
@@ -63,13 +42,9 @@ extern "C" int main(void)
 
     SystemIsolation_Config();
 
-    uint32_t data = 0xFF;
-    static Sccb sccb(0x34);
+    static Sccb<I2c1> sccb;
     static Imx335 imx335(sccb);
-    data = imx335.ReadId();
-    auto res = imx335.Init();
-    (void)data;
-    (void)res;
+    imx335.Init();
 
     // imx335.EnableTestPattern(2);
 
@@ -97,12 +72,8 @@ extern "C" int main(void)
             jpeg_len = jpeg.Encode((const uint16_t *)frame_buf, jpeg_out, sizeof(jpeg_out));
             Csi::StartCapture((uint32_t)frame_buf);
             if (jpeg_len) {
-                cnt_jpeg++;
                 hdr = {{'J', 'P', 'G', '1'}, FRAME_W, FRAME_H, jpeg_len, frame_id++};
                 tx = SEND_HDR;
-            } else {
-                cnt_jpeg_err++;
-                last_jpeg_err = jpeg.LastError();
             }
         }
 

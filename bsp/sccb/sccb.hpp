@@ -1,12 +1,20 @@
 #pragma once
+#include "core/isccb.hpp"
 #include "i2c.hpp"
+#include "isccb.hpp"
 
-class Sccb {
+template <class Bus> class Sccb : public ISccb {
   public:
-    Sccb(uint16_t addr) : addr(addr) {}
-    bool WriteReg(uint16_t reg, uint8_t &data);
-    bool ReadReg(uint16_t reg, uint8_t &data);
+    explicit constexpr Sccb() { Bus::Init(); }
 
-  private:
-    uint16_t addr;
+    bool Write(uint16_t addr, uint16_t reg, uint8_t &data) override
+    {
+        return Bus::WriteMem(addr, reg, &data, 1);
+    }
+    bool Read(uint16_t addr, uint16_t reg, uint8_t &data) override
+    {
+        return Bus::ReadMem(addr, reg, &data, 1);
+    }
 };
+
+using Sccb1 = Sccb<I2c1>;
