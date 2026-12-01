@@ -32,10 +32,6 @@ extern "C" {
 
 /* USER CODE END Includes */
 
-extern DMA_HandleTypeDef handle_HPDMA1_Channel13;
-
-extern DMA_HandleTypeDef handle_HPDMA1_Channel12;
-
 /* USER CODE BEGIN Private defines */
 
 /* USER CODE END Private defines */

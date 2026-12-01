@@ -46,8 +46,6 @@
 /* USER CODE BEGIN PM */
 
 /* USER CODE END PM */
-extern DMA_HandleTypeDef handle_HPDMA1_Channel12 ;
-extern DMA_HandleTypeDef handle_HPDMA1_Channel13 ;
 extern DMA_HandleTypeDef handle_HPDMA1_Channel14 ;
 extern DMA_HandleTypeDef handle_HPDMA1_Channel15 ;
 
@@ -209,37 +207,31 @@ void SystemIsolation_Config(void)
   HAL_RIF_RIMC_ConfigMasterAttributes(RIF_MASTER_INDEX_DCMIPP, &RIMC_master);
 
   RIMC_master.MasterCID = RIF_CID_0;
-  RIMC_master.SecPriv = RIF_ATTRIBUTE_SEC | RIF_ATTRIBUTE_NPRIV;
+  RIMC_master.SecPriv = RIF_ATTRIBUTE_NSEC | RIF_ATTRIBUTE_PRIV;
+  HAL_RIF_RIMC_ConfigMasterAttributes(RIF_MASTER_INDEX_DMA2D, &RIMC_master);
+
   HAL_RIF_RIMC_ConfigMasterAttributes(RIF_MASTER_INDEX_VENC, &RIMC_master);
 
   /*RISUP configuration*/
   HAL_RIF_RISC_SetSlaveSecureAttributes(RIF_RISC_PERIPH_INDEX_CSI , RIF_ATTRIBUTE_SEC | RIF_ATTRIBUTE_PRIV);
   HAL_RIF_RISC_SetSlaveSecureAttributes(RIF_RISC_PERIPH_INDEX_DCMIPP , RIF_ATTRIBUTE_SEC | RIF_ATTRIBUTE_PRIV);
   HAL_RIF_RISC_SetSlaveSecureAttributes(RIF_RISC_PERIPH_INDEX_JPEG , RIF_ATTRIBUTE_SEC | RIF_ATTRIBUTE_PRIV);
+  HAL_RIF_RISC_SetSlaveSecureAttributes(RIF_RISC_PERIPH_INDEX_VENC , RIF_ATTRIBUTE_SEC | RIF_ATTRIBUTE_PRIV);
+  HAL_RIF_RISC_SetSlaveSecureAttributes(RIF_RISC_PERIPH_INDEX_DMA2D , RIF_ATTRIBUTE_SEC | RIF_ATTRIBUTE_PRIV);
 
   /* RIF-Aware IPs Config */
 
   /* set up HPDMA configuration */
-  /* set HPDMA1 channel 12 used by HPDMA1 */
-  // if (HAL_DMA_ConfigChannelAttributes(&handle_HPDMA1_Channel12,DMA_CHANNEL_SEC|DMA_CHANNEL_PRIV|DMA_CHANNEL_SRC_SEC|DMA_CHANNEL_DEST_SEC)!= HAL_OK )
-  // {
-  //   Error_Handler();
-  // }
-  // /* set HPDMA1 channel 13 used by HPDMA1 */
-  // if (HAL_DMA_ConfigChannelAttributes(&handle_HPDMA1_Channel13,DMA_CHANNEL_SEC|DMA_CHANNEL_PRIV|DMA_CHANNEL_SRC_SEC|DMA_CHANNEL_DEST_SEC)!= HAL_OK )
-  // {
-  //   Error_Handler();
-  // }
-  // /* set HPDMA1 channel 14 used by JPEG */
-  // if (HAL_DMA_ConfigChannelAttributes(&handle_HPDMA1_Channel14,DMA_CHANNEL_SEC|DMA_CHANNEL_PRIV|DMA_CHANNEL_SRC_SEC|DMA_CHANNEL_DEST_SEC)!= HAL_OK )
-  // {
-  //   Error_Handler();
-  // }
-  // /* set HPDMA1 channel 15 used by JPEG */
-  // if (HAL_DMA_ConfigChannelAttributes(&handle_HPDMA1_Channel15,DMA_CHANNEL_SEC|DMA_CHANNEL_PRIV|DMA_CHANNEL_SRC_SEC|DMA_CHANNEL_DEST_SEC)!= HAL_OK )
-  // {
-  //   Error_Handler();
-  // }
+  /* set HPDMA1 channel 14 used by JPEG */
+  if (HAL_DMA_ConfigChannelAttributes(&handle_HPDMA1_Channel14,DMA_CHANNEL_SEC|DMA_CHANNEL_PRIV|DMA_CHANNEL_SRC_SEC|DMA_CHANNEL_DEST_SEC)!= HAL_OK )
+  {
+    Error_Handler();
+  }
+  /* set HPDMA1 channel 15 used by JPEG */
+  if (HAL_DMA_ConfigChannelAttributes(&handle_HPDMA1_Channel15,DMA_CHANNEL_SEC|DMA_CHANNEL_PRIV|DMA_CHANNEL_SRC_SEC|DMA_CHANNEL_DEST_SEC)!= HAL_OK )
+  {
+    Error_Handler();
+  }
 
   /* set up GPIO configuration */
   HAL_GPIO_ConfigPinAttributes(GPIOC,GPIO_PIN_1,GPIO_PIN_SEC|GPIO_PIN_NPRIV);

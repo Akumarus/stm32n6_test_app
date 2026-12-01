@@ -67,7 +67,7 @@ void HAL_JPEG_MspInit(JPEG_HandleTypeDef* jpegHandle)
     handle_HPDMA1_Channel15.Instance = HPDMA1_Channel15;
     handle_HPDMA1_Channel15.Init.Request = HPDMA1_REQUEST_JPEG_RX;
     handle_HPDMA1_Channel15.Init.BlkHWRequest = DMA_BREQ_SINGLE_BURST;
-    handle_HPDMA1_Channel15.Init.Direction = DMA_PERIPH_TO_MEMORY;
+    handle_HPDMA1_Channel15.Init.Direction = DMA_MEMORY_TO_PERIPH;
     handle_HPDMA1_Channel15.Init.SrcInc = DMA_SINC_INCREMENTED;
     handle_HPDMA1_Channel15.Init.DestInc = DMA_DINC_FIXED;
     handle_HPDMA1_Channel15.Init.SrcDataWidth = DMA_SRC_DATAWIDTH_WORD;
@@ -122,7 +122,7 @@ void HAL_JPEG_MspInit(JPEG_HandleTypeDef* jpegHandle)
     }
 
     /* JPEG interrupt Init */
-    HAL_NVIC_SetPriority(JPEG_IRQn, 0, 0);
+    HAL_NVIC_SetPriority(JPEG_IRQn, 8, 0);
     HAL_NVIC_EnableIRQ(JPEG_IRQn);
   /* USER CODE BEGIN JPEG_MspInit 1 */
 

@@ -4,5 +4,13 @@
     "clangd.arguments": [
         "--compile-commands-dir=${workspaceFolder}/FSBL/build",
         "--query-driver=/usr/bin/arm-none-eabi-*"
-    ]
+    ],
+    "editor.formatOnSave": true,
+    "editor.formatOnPaste": true,
+    "editor.formatOnType": true,
+    "[c]": {
+        "editor.defaultFormatter": "xaver.clang-format"
+    },
+    "clang-format.style": "file",
+    "clang-format.fallbackStyle": "Google"
 }

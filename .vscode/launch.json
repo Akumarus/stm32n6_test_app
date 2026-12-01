@@ -9,7 +9,7 @@
             "type": "cortex-debug",
             "servertype": "stlink",
             "runToEntryPoint": "main",
-            "svdPath": "/opt/st/stm32cubeclt_1.21.0/STMicroelectronics_CMSIS_SVD/STM32N657.svd",
+            "svdPath": "${workspaceFolder}/stm32n657.svd",
             "gdbPath": "gdb-multiarch",
             "serverArgs": [
                 "-m",

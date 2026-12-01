@@ -26,7 +26,12 @@
 
 /* Private typedef -----------------------------------------------------------*/
 /* USER CODE BEGIN TD */
+extern DMA_HandleTypeDef handle_HPDMA1_Channel14;
 
+void HPDMA1_Channel14_IRQHandler(void)
+{
+  HAL_DMA_IRQHandler(&handle_HPDMA1_Channel14);
+}
 /* USER CODE END TD */
 
 /* Private define ------------------------------------------------------------*/
