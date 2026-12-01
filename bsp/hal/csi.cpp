@@ -2,9 +2,16 @@
 #include "dcmipp.h"
 #include "stm32n6xx_hal_dcmipp.h"
 
+bool Csi::Init()
+{
+    MX_DCMIPP_Init();
+    __HAL_DCMIPP_CSI_ENABLE_IT(CSI, DCMIPP_CSI_IT_SOF0 | DCMIPP_CSI_IT_EOF0);
+    return true;
+}
+
 bool Csi::StartCapture(uint32_t addr)
 {
-    SetFrameReady(false);
+    frameReady = false;
     auto res = HAL_DCMIPP_CSI_PIPE_Start(&hdcmipp, DCMIPP_PIPE1, DCMIPP_VIRTUAL_CHANNEL0, addr,
                                          DCMIPP_MODE_SNAPSHOT);
     return (res == HAL_OK) ? true : false;
@@ -28,7 +35,7 @@ extern "C" {
 void HAL_DCMIPP_PIPE_FrameEventCallback(DCMIPP_HandleTypeDef *hdcmipp, uint32_t Pipe)
 {
     if (Pipe == DCMIPP_PIPE1) {
-        Csi::SetFrameReady(true);
+        Csi::OnFrame();
     }
 }
 

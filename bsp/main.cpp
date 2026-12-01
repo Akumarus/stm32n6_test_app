@@ -33,7 +33,6 @@ static uint8_t *const frame_buf = (uint8_t *)0x34000000;
 // static uint8_t * const frame_buf = (uint8_t*)0x24000000;
 
 /* Диагностика */
-volatile bool frame_ready;
 volatile uint32_t cnt_vsync, cnt_frame, cnt_err, cnt_pipe_err, cnt_sof, cnt_eof, cnt_lerr;
 volatile uint32_t last_err;
 volatile uint32_t cnt_jpeg, cnt_jpeg_err, last_jpeg_err;
@@ -89,7 +88,7 @@ extern "C" int main(void)
     delay_usb(2000);
     /* 1) питание и reset камеры */
     camera_hw_reset();
-    MX_DCMIPP_Init();
+    Csi::Init();
 
     __HAL_RCC_RIFSC_CLK_ENABLE();
     HAL_RIF_RISC_SetSlaveSecureAttributes(RIF_RISC_PERIPH_INDEX_JPEG,
@@ -108,8 +107,6 @@ extern "C" int main(void)
     HAL_NVIC_EnableIRQ(HPDMA1_Channel15_IRQn);
     SystemIsolation_Config();
 
-    __HAL_DCMIPP_CSI_ENABLE_IT(CSI, DCMIPP_CSI_IT_SOF0 | DCMIPP_CSI_IT_EOF0);
-
     uint32_t data = 0xFF;
     static I2c i2c1(hi2c1, 1000);
     i2c1.Init();
@@ -123,20 +120,9 @@ extern "C" int main(void)
     static Cdc usbCdc(cdc);
     // imx335.EnableTestPattern(2);
 
-    /* Захват по одному кадру. В SNAPSHOT режиме DCMIPP сам останавливает пайп
-       после конца кадра (PipeState -> READY), поэтому буфер можно кодировать
-       без гонки с записью. Каждый следующий кадр "взводим" этим
-       лямбда-хелпером. */
-    auto start_capture = []() {
-        frame_ready = false;
-        if (HAL_DCMIPP_CSI_PIPE_Start(&hdcmipp, DCMIPP_PIPE1, DCMIPP_VIRTUAL_CHANNEL0,
-                                      (uint32_t)frame_buf, DCMIPP_MODE_SNAPSHOT) != HAL_OK)
-            Error_Handler();
-    };
-
     imx335.SetStream(true);
     delay_usb(20);
-    start_capture();
+    Csi::StartCapture((uint32_t)frame_buf);
 
     /* Протокол по USB CDC: заголовок 16 байт + JPEG (little-endian)
        magic 'JPG1' (4) | width u16 | height u16 | size u32 | frame_id u32 */
@@ -155,10 +141,9 @@ extern "C" int main(void)
     while (1) {
         ux_system_tasks_run();
 
-        if (frame_ready && tx == IDLE) {
-            frame_ready = false;
+        if (Csi::IsReady() && tx == IDLE) {
             jpeg_len = jpeg.Encode((const uint16_t *)frame_buf, jpeg_out, sizeof(jpeg_out));
-            start_capture();
+            Csi::StartCapture((uint32_t)frame_buf);
             if (jpeg_len) {
                 cnt_jpeg++;
                 hdr = {{'J', 'P', 'G', '1'}, FRAME_W, FRAME_H, jpeg_len, frame_id++};
