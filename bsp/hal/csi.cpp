@@ -1,6 +1,4 @@
 #include "csi.hpp"
-#include "dcmipp.h"
-#include "stm32n6xx_hal_dcmipp.h"
 
 bool Csi::Init()
 {
@@ -9,12 +7,12 @@ bool Csi::Init()
     return true;
 }
 
-bool Csi::StartCapture(uint32_t addr)
+bool Csi::StartCapture(const DCMIPP_FullPlanarDstAddressTypeDef &a)
 {
     frameReady = false;
-    auto res = HAL_DCMIPP_CSI_PIPE_Start(&hdcmipp, DCMIPP_PIPE1, DCMIPP_VIRTUAL_CHANNEL0, addr,
-                                         DCMIPP_MODE_SNAPSHOT);
-    return (res == HAL_OK) ? true : false;
+    auto addr = a;
+    return HAL_DCMIPP_CSI_PIPE_FullPlanarStart(&hdcmipp, DCMIPP_PIPE1, DCMIPP_VIRTUAL_CHANNEL0,
+                                               &addr, DCMIPP_MODE_SNAPSHOT) == HAL_OK;
 }
 
 bool Csi::StartStream(uint32_t addr)

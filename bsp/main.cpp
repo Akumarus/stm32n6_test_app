@@ -8,12 +8,23 @@
 #include "jpeg.hpp"
 #include "sccb.hpp"
 
-/* Кадр: 640 * 480 * 2 (RGB565) = 614400 байт, AXISRAM1.
-   Проверьте, что линкер не использует 0x34000000..0x34096000 */
+/* Кадр 640x480 YUV 4:2:0, три плоскости подряд в AXISRAM1:
+   Y (640*480), U (320*240), V (320*240) = 460800 байт.
+   Проверьте, что линкер не использует 0x34000000..0x3407D000 */
 #define FRAME_W 640
 #define FRAME_H 480
-#define FRAME_SIZE (FRAME_W * FRAME_H * 2)
-static uint8_t *const frame_buf = (uint8_t *)0x34000000;
+
+static constexpr uint32_t Y_SIZE = FRAME_W * FRAME_H;
+static constexpr uint32_t C_SIZE = Y_SIZE / 4;
+static constexpr uint32_t FRAME_BYTES = Y_SIZE + 2 * C_SIZE; // 460800
+static uint8_t *const plane_y = (uint8_t *)0x34000000;
+static uint8_t *const plane_u = plane_y + Y_SIZE; // 0x3404B000, кратно 32
+static uint8_t *const plane_v = plane_u + C_SIZE; // 0x3405DC00, кратно 32
+
+static DCMIPP_FullPlanarDstAddressTypeDef Planes()
+{
+    return {(uint32_t)plane_y, (uint32_t)plane_u, (uint32_t)plane_v};
+}
 
 extern "C" int main(void)
 {
@@ -33,14 +44,12 @@ extern "C" int main(void)
     imx335.Init();
     imx335.SetStream(true);
 
-    Csi::StartCapture((uint32_t)frame_buf);
+    Csi::StartCapture(Planes());
 
     static Jpeg jpeg;
     static uint8_t jpeg_out[100 * 1024] __attribute__((aligned(32)));
     if (!jpeg.Init(FRAME_W, FRAME_H, 60))
         Error_Handler();
-
-    memset(frame_buf, 0x55, FRAME_SIZE);
 
     SystemIsolation_Config();
 
@@ -62,9 +71,10 @@ extern "C" int main(void)
         ux_system_tasks_run();
 
         if (Csi::IsReady() && tx == IDLE) {
-            SCB_InvalidateDCache_by_Addr((void *)frame_buf, FRAME_SIZE);
-            jpeg_len = jpeg.Encode((const uint16_t *)frame_buf, jpeg_out, sizeof(jpeg_out));
-            Csi::StartCapture((uint32_t)frame_buf);
+            /* DCMIPP писал плоскости в обход кэша — сбрасываем устаревшие строки */
+            SCB_InvalidateDCache_by_Addr((void *)plane_y, FRAME_BYTES);
+            jpeg_len = jpeg.Encode(plane_y, plane_u, plane_v, jpeg_out, sizeof(jpeg_out));
+            Csi::StartCapture(Planes());
             if (jpeg_len) {
                 hdr = {{'J', 'P', 'G', '1'}, FRAME_W, FRAME_H, jpeg_len, frame_id++};
                 tx = SEND_HDR;

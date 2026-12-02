@@ -35,6 +35,7 @@ static HAL_StatusTypeDef dcmipp_downsize(DCMIPP_HandleTypeDef *h, uint32_t pipe,
   if (HAL_DCMIPP_PIPE_SetDownsizeConfig(h, pipe, &d) != HAL_OK) return HAL_ERROR;
   return HAL_DCMIPP_PIPE_EnableDownsize(h, pipe);
 }
+
 /* USER CODE END 0 */
 
 DCMIPP_HandleTypeDef hdcmipp;
@@ -91,8 +92,8 @@ void MX_DCMIPP_Init(void)
   {
     Error_Handler();
   }
-  pPipeConfig.PixelPipePitch = 1280;
-  pPipeConfig.PixelPackerFormat = DCMIPP_PIXEL_PACKER_FORMAT_RGB565_1;
+  pPipeConfig.PixelPipePitch = 640;
+  pPipeConfig.PixelPackerFormat = DCMIPP_PIXEL_PACKER_FORMAT_YUV420_3;
   if (HAL_DCMIPP_PIPE_SetConfig(&hdcmipp, DCMIPP_PIPE1, &pPipeConfig) != HAL_OK)
   {
     Error_Handler();
@@ -114,6 +115,21 @@ void MX_DCMIPP_Init(void)
   {
     Error_Handler();
   }
+
+  #define K 256.f   /* 1.0 = 256 — сверить с RM0486 */
+  #define C(x) ((int16_t)((x) * K + ((x) < 0 ? -0.5f : 0.5f)))
+  
+  DCMIPP_ColorConversionConfTypeDef cc = {0};
+  cc.ClampOutputSamples = DISABLE;
+  cc.OutputSamplesType  = DCMIPP_CLAMP_YUV;
+/* строка R -> Cr (V-плоскость) */
+cc.RR = C( 0.5f);    cc.RG = C(-0.4187f); cc.RB = C(-0.0813f); cc.RA = 128;
+/* строка G -> Y */
+cc.GR = C( 0.299f);  cc.GG = C( 0.587f);  cc.GB = C( 0.114f);  cc.GA = 0;
+/* строка B -> Cb (U-плоскость) */
+cc.BR = C(-0.1687f); cc.BG = C(-0.3313f); cc.BB = C( 0.5f);    cc.BA = 128;
+  if (HAL_DCMIPP_PIPE_SetISPColorConversionConfig(&hdcmipp, DCMIPP_PIPE1, &cc) != HAL_OK) Error_Handler();
+  if (HAL_DCMIPP_PIPE_EnableISPColorConversion(&hdcmipp, DCMIPP_PIPE1) != HAL_OK) Error_Handler();
 
   /* Уменьшение 2592x1944 -> 640x480 */
   if (dcmipp_downsize(&hdcmipp, DCMIPP_PIPE1, CAM_W, CAM_H, OUT_W, OUT_H) != HAL_OK)
