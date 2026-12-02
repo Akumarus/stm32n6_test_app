@@ -5,7 +5,10 @@
     'FRM1' — RGB565 little-endian
     'JPG1' — JPEG
 
-Протокол команд (хост -> плата): ASCII-строка "E<мкс>\\n", например "E1500\\n".
+Протокол команд (хост -> плата): ASCII-строка, завершается "\\n":
+    "E<мкс>"        — экспозиция, например "E1500"
+    "G<мдБ>"        — усиление сенсора, например "G3000" (3.0 дБ)
+    "W<r>,<g>,<b>"  — баланс белого (усиления x1000), например "W1500,1000,1800"
 
 В списке портов показываются только ACM/USB устройства:
 ttyACM*, ttyUSB*, usbmodem*, usbserial*, COM* с USB VID/PID.
@@ -63,6 +66,19 @@ HDR = struct.Struct("<4sHHII")
 EXP_MIN_US = 10
 EXP_MAX_US = 33000
 EXP_DEFAULT_US = 33000
+
+# Аналоговое усиление IMX335: код 0..100, шаг 0.3 дБ (0..30 дБ)
+AG_MIN_CODE = 0
+AG_MAX_CODE = 100
+AG_DEFAULT_CODE = 0
+AG_STEP_DB = 0.3
+
+# Баланс белого (DCMIPP ISP gain): усиления x1000, зелёный фиксирован на 1.0
+WB_MIN_MILLI = 250
+WB_MAX_MILLI = 4000
+WB_DEFAULT_R_MILLI = 1500
+WB_DEFAULT_G_MILLI = 1000
+WB_DEFAULT_B_MILLI = 1800
 
 
 # --------------------------------------------------------------------------
@@ -319,8 +335,76 @@ class App(QtWidgets.QMainWindow):
         self.exp_spin.valueChanged.connect(self._exp_spin_changed)
         exp_bar.addWidget(self.exp_spin)
 
+        exp_bar.addSpacing(16)
+        exp_bar.addWidget(QtWidgets.QLabel("Усиление:"))
+        self.ag_slider = QtWidgets.QSlider(HORIZONTAL)
+        self.ag_slider.setRange(AG_MIN_CODE, AG_MAX_CODE)
+        self.ag_slider.setValue(AG_DEFAULT_CODE)
+        self.ag_slider.setFixedWidth(160)
+        self.ag_slider.setToolTip("Аналоговое усиление IMX335, 0…30 дБ")
+        self.ag_slider.valueChanged.connect(self._ag_slider_changed)
+        exp_bar.addWidget(self.ag_slider)
+
+        self.ag_spin = QtWidgets.QDoubleSpinBox()
+        self.ag_spin.setRange(AG_MIN_CODE * AG_STEP_DB, AG_MAX_CODE * AG_STEP_DB)
+        self.ag_spin.setDecimals(1)
+        self.ag_spin.setSingleStep(AG_STEP_DB)
+        self.ag_spin.setValue(AG_DEFAULT_CODE * AG_STEP_DB)
+        self.ag_spin.setSuffix(" дБ")
+        self.ag_spin.setFixedWidth(90)
+        self.ag_spin.setToolTip("Аналоговое усиление IMX335, 0…30 дБ")
+        self.ag_spin.valueChanged.connect(self._ag_spin_changed)
+        exp_bar.addWidget(self.ag_spin)
+
         exp_bar.addStretch(1)
         root.addLayout(exp_bar)
+
+        wb_bar = QtWidgets.QHBoxLayout()
+        wb_bar.addWidget(QtWidgets.QLabel("Баланс белого:"))
+
+        wb_bar.addWidget(QtWidgets.QLabel("R"))
+        self.wb_r_slider = QtWidgets.QSlider(HORIZONTAL)
+        self.wb_r_slider.setRange(WB_MIN_MILLI, WB_MAX_MILLI)
+        self.wb_r_slider.setValue(WB_DEFAULT_R_MILLI)
+        self.wb_r_slider.setFixedWidth(130)
+        self.wb_r_slider.setToolTip("Усиление красного канала")
+        self.wb_r_slider.valueChanged.connect(self._wb_r_slider_changed)
+        wb_bar.addWidget(self.wb_r_slider)
+
+        self.wb_r_spin = QtWidgets.QDoubleSpinBox()
+        self.wb_r_spin.setRange(WB_MIN_MILLI / 1000.0, WB_MAX_MILLI / 1000.0)
+        self.wb_r_spin.setDecimals(2)
+        self.wb_r_spin.setSingleStep(0.05)
+        self.wb_r_spin.setValue(WB_DEFAULT_R_MILLI / 1000.0)
+        self.wb_r_spin.setSuffix(" ×")
+        self.wb_r_spin.setFixedWidth(85)
+        self.wb_r_spin.setToolTip("Усиление красного канала")
+        self.wb_r_spin.valueChanged.connect(self._wb_r_spin_changed)
+        wb_bar.addWidget(self.wb_r_spin)
+
+        wb_bar.addSpacing(16)
+        wb_bar.addWidget(QtWidgets.QLabel("B"))
+        self.wb_b_slider = QtWidgets.QSlider(HORIZONTAL)
+        self.wb_b_slider.setRange(WB_MIN_MILLI, WB_MAX_MILLI)
+        self.wb_b_slider.setValue(WB_DEFAULT_B_MILLI)
+        self.wb_b_slider.setFixedWidth(130)
+        self.wb_b_slider.setToolTip("Усиление синего канала")
+        self.wb_b_slider.valueChanged.connect(self._wb_b_slider_changed)
+        wb_bar.addWidget(self.wb_b_slider)
+
+        self.wb_b_spin = QtWidgets.QDoubleSpinBox()
+        self.wb_b_spin.setRange(WB_MIN_MILLI / 1000.0, WB_MAX_MILLI / 1000.0)
+        self.wb_b_spin.setDecimals(2)
+        self.wb_b_spin.setSingleStep(0.05)
+        self.wb_b_spin.setValue(WB_DEFAULT_B_MILLI / 1000.0)
+        self.wb_b_spin.setSuffix(" ×")
+        self.wb_b_spin.setFixedWidth(85)
+        self.wb_b_spin.setToolTip("Усиление синего канала")
+        self.wb_b_spin.valueChanged.connect(self._wb_b_spin_changed)
+        wb_bar.addWidget(self.wb_b_spin)
+
+        wb_bar.addStretch(1)
+        root.addLayout(wb_bar)
 
         self.view = ImageView()
         root.addWidget(self.view, 1)
@@ -348,6 +432,67 @@ class App(QtWidgets.QMainWindow):
     def _send_exposure(self, us):
         if self.reader is not None:
             self.reader.send(f"E{us}\n".encode("ascii"))
+
+    # ---------------- Усиление ----------------
+    def _ag_code(self):
+        return max(AG_MIN_CODE,
+                   min(AG_MAX_CODE, int(round(self.ag_spin.value() / AG_STEP_DB))))
+
+    def _ag_slider_changed(self, code):
+        self.ag_spin.blockSignals(True)
+        self.ag_spin.setValue(code * AG_STEP_DB)
+        self.ag_spin.blockSignals(False)
+        self._send_gain(code * 300)
+
+    def _ag_spin_changed(self, db):
+        code = max(AG_MIN_CODE,
+                   min(AG_MAX_CODE, int(round(db / AG_STEP_DB))))
+        self.ag_slider.blockSignals(True)
+        self.ag_slider.setValue(code)
+        self.ag_slider.blockSignals(False)
+        self._send_gain(code * 300)
+
+    def _send_gain(self, mdb):
+        if self.reader is not None:
+            self.reader.send(f"G{mdb}\n".encode("ascii"))
+
+    # ---------------- Баланс белого ----------------
+    @staticmethod
+    def _wb_milli(value):
+        return max(WB_MIN_MILLI,
+                   min(WB_MAX_MILLI, int(round(value * 1000))))
+
+    def _wb_r_slider_changed(self, milli):
+        self.wb_r_spin.blockSignals(True)
+        self.wb_r_spin.setValue(milli / 1000.0)
+        self.wb_r_spin.blockSignals(False)
+        self._send_wb()
+
+    def _wb_r_spin_changed(self, value):
+        milli = self._wb_milli(value)
+        self.wb_r_slider.blockSignals(True)
+        self.wb_r_slider.setValue(milli)
+        self.wb_r_slider.blockSignals(False)
+        self._send_wb()
+
+    def _wb_b_slider_changed(self, milli):
+        self.wb_b_spin.blockSignals(True)
+        self.wb_b_spin.setValue(milli / 1000.0)
+        self.wb_b_spin.blockSignals(False)
+        self._send_wb()
+
+    def _wb_b_spin_changed(self, value):
+        milli = self._wb_milli(value)
+        self.wb_b_slider.blockSignals(True)
+        self.wb_b_slider.setValue(milli)
+        self.wb_b_slider.blockSignals(False)
+        self._send_wb()
+
+    def _send_wb(self):
+        if self.reader is not None:
+            r = self.wb_r_slider.value()
+            b = self.wb_b_slider.value()
+            self.reader.send(f"W{r},{WB_DEFAULT_G_MILLI},{b}\n".encode("ascii"))
 
     # ---------------- Порты ----------------
     def _refresh_ports(self):
@@ -396,8 +541,10 @@ class App(QtWidgets.QMainWindow):
         self.status.setText(f"Подключено к {port}, жду кадр...")
 
     def _on_reader_opened(self):
-        # Порт открыт — применяем текущее значение экспозиции из UI
+        # Порт открыт — применяем текущие значения из UI
         self._send_exposure(self.exp_spin.value())
+        self._send_gain(self._ag_code() * 300)
+        self._send_wb()
 
     def _disconnect(self):
         if self.reader is not None:

@@ -28,6 +28,37 @@ bool Csi::StopStream()
     return (res == HAL_OK) ? true : false;
 }
 
+namespace {
+/* Усиление в тысячных долях -> Shift/Multiplier DCMIPP (128 = x1.0). */
+void GainToShiftMult(uint32_t milli, uint8_t &shift, uint8_t &mult)
+{
+    if (milli < 100)
+        milli = 100;
+    if (milli > 8000)
+        milli = 8000;
+
+    uint32_t v = (milli * 128u + 500u) / 1000u;
+    shift = 0;
+    while (v > 255u) {
+        v = (v + 1u) / 2u;
+        shift++;
+    }
+    mult = uint8_t(v);
+}
+} // namespace
+
+bool Csi::SetWhiteBalance(uint32_t rMilli, uint32_t gMilli, uint32_t bMilli)
+{
+    DCMIPP_ExposureConfTypeDef cfg = {};
+    GainToShiftMult(rMilli, cfg.ShiftRed, cfg.MultiplierRed);
+    GainToShiftMult(gMilli, cfg.ShiftGreen, cfg.MultiplierGreen);
+    GainToShiftMult(bMilli, cfg.ShiftBlue, cfg.MultiplierBlue);
+
+    if (HAL_DCMIPP_PIPE_SetISPExposureConfig(&hdcmipp, DCMIPP_PIPE1, &cfg) != HAL_OK)
+        return false;
+    return HAL_DCMIPP_PIPE_EnableISPExposure(&hdcmipp, DCMIPP_PIPE1) == HAL_OK;
+}
+
 extern "C" {
 
 void HAL_DCMIPP_PIPE_FrameEventCallback(DCMIPP_HandleTypeDef *hdcmipp, uint32_t Pipe)

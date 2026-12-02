@@ -21,6 +21,7 @@ class Imx335 {
     static constexpr uint16_t RegHold = 0x3001;
     static constexpr uint16_t RegVmax = 0x3030;
     static constexpr uint16_t RegShr = 0x3058;
+    static constexpr uint16_t RegGain = 0x30E8;
 
     ISccb &sccb;
 };

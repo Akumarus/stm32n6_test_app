@@ -70,6 +70,27 @@ bool Imx335::SetExposure(uint32_t us)
     return true;
 }
 
+bool Imx335::SetGain(uint32_t mDb)
+{
+    // Аналоговое усиление: 0..30 дБ шагом 0.3 дБ (код 0..100)
+    if (mDb > 30000)
+        mDb = 30000;
+    uint8_t code = uint8_t(mDb / 300);
+
+    uint8_t hold = 1;
+    if (!sccb.Write(Addr, RegHold, &hold, 1))
+        return false;
+
+    if (!sccb.Write(Addr, RegGain, &code, 1))
+        return false;
+
+    hold = 0;
+    if (!sccb.Write(Addr, RegHold, &hold, 1))
+        return false;
+
+    return true;
+}
+
 bool Imx335::WriteTable(const imx335::Reg *regs, uint16_t n)
 {
     for (uint16_t i = 0; i < n; i++) {

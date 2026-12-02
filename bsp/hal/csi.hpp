@@ -12,6 +12,9 @@ class Csi {
     static bool StartCapture(const DCMIPP_FullPlanarDstAddressTypeDef &a);
     static bool StopStream();
 
+    /* Баланс белого: усиления в тысячных долях (1000 = x1.0). */
+    static bool SetWhiteBalance(uint32_t rMilli, uint32_t gMilli, uint32_t bMilli);
+
     static void OnFrame() { frameReady = true; }
     static bool IsReady() { return frameReady; }
 

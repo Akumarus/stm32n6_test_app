@@ -131,6 +131,16 @@ cc.BR = C(-0.1687f); cc.BG = C(-0.3313f); cc.BB = C( 0.5f);    cc.BA = 128;
   if (HAL_DCMIPP_PIPE_SetISPColorConversionConfig(&hdcmipp, DCMIPP_PIPE1, &cc) != HAL_OK) Error_Handler();
   if (HAL_DCMIPP_PIPE_EnableISPColorConversion(&hdcmipp, DCMIPP_PIPE1) != HAL_OK) Error_Handler();
 
+  /* Баланс белого: по-канальное усиление перед цветовой конверсией.
+     Формат: gain = (1 << Shift) * Multiplier / 128, т.е. 128 = x1.0.
+     Стартуем с x1.0 — конкретные усиления приходят с хоста. */
+  DCMIPP_ExposureConfTypeDef wb = {0};
+  wb.ShiftRed = 0;   wb.MultiplierRed = 128;
+  wb.ShiftGreen = 0; wb.MultiplierGreen = 128;
+  wb.ShiftBlue = 0;  wb.MultiplierBlue = 128;
+  if (HAL_DCMIPP_PIPE_SetISPExposureConfig(&hdcmipp, DCMIPP_PIPE1, &wb) != HAL_OK) Error_Handler();
+  if (HAL_DCMIPP_PIPE_EnableISPExposure(&hdcmipp, DCMIPP_PIPE1) != HAL_OK) Error_Handler();
+
   /* Уменьшение 2592x1944 -> 640x480 */
   if (dcmipp_downsize(&hdcmipp, DCMIPP_PIPE1, CAM_W, CAM_H, OUT_W, OUT_H) != HAL_OK)
   {

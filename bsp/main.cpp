@@ -26,22 +26,45 @@ static DCMIPP_FullPlanarDstAddressTypeDef Planes()
     return {(uint32_t)plane_y, (uint32_t)plane_u, (uint32_t)plane_v};
 }
 
-/* Команда от хоста: E<мкс>\n (например "E1500\n") — установить экспозицию. */
+/* Команды от хоста (ASCII-строка, \n):
+   E<мкс>         — экспозиция, например "E1500"
+   G<мдБ>         — усиление сенсора, например "G3000" (3.0 дБ)
+   W<r>,<g>,<b>   — баланс белого, усиления x1000, например "W1500,1000,1800" */
 static void HandleCommand(Imx335 &cam, const char *line)
 {
-    if (line[0] != 'E' && line[0] != 'e')
-        return;
+    char cmd = line[0];
     const char *p = line + 1;
+
+    if (cmd == 'W' || cmd == 'w') {
+        uint32_t v[3] = {0, 0, 0};
+        for (int i = 0; i < 3; i++) {
+            while (*p == ' ' || *p == ',' || *p == '=')
+                p++;
+            if (*p < '0' || *p > '9')
+                return;
+            while (*p >= '0' && *p <= '9')
+                v[i] = v[i] * 10 + uint32_t(*p++ - '0');
+        }
+        Csi::SetWhiteBalance(v[0], v[1], v[2]);
+        return;
+    }
+
+    if (cmd != 'E' && cmd != 'e' && cmd != 'G' && cmd != 'g')
+        return;
     while (*p == ' ' || *p == '=')
         p++;
-    uint32_t us = 0;
+    uint32_t value = 0;
     bool has_digits = false;
     for (; *p >= '0' && *p <= '9'; p++) {
-        us = us * 10 + uint32_t(*p - '0');
+        value = value * 10 + uint32_t(*p - '0');
         has_digits = true;
     }
-    if (has_digits)
-        cam.SetExposure(us);
+    if (!has_digits)
+        return;
+    if (cmd == 'E' || cmd == 'e')
+        cam.SetExposure(value);
+    else
+        cam.SetGain(value);
 }
 
 extern "C" int main(void)
