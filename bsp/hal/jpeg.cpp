@@ -142,32 +142,33 @@ void Jpeg::rgb565ToRgb(uint16_t v, int &r, int &g, int &b)
 /* Одна строка MCU 16xN: RGB565 -> YCbCr 4:2:0 (Y00 Y01 Y10 Y11 Cb Cr, 384 байта на MCU) */
 void Jpeg::ConvertRow(uint32_t rowIdx)
 {
-    uint8_t *dst = chunk;
     const uint32_t my = rowIdx * 16;
-    for (uint32_t mx = 0; mx < width; mx += 16) {
-        uint8_t *Y = dst, *Cb = dst + 256, *Cr = dst + 320;
-        int sumCb[64] = {0}, sumCr[64] = {0};
-        for (int by = 0; by < 2; by++)
-            for (int bx = 0; bx < 2; bx++) {
-                uint8_t *yb = Y + (by * 2 + bx) * 64;
-                for (int y = 0; y < 8; y++)
-                    for (int x = 0; x < 8; x++) {
-                        int px = mx + bx * 8 + x, py = my + by * 8 + y;
-                        int r, g, b;
-                        rgb565ToRgb(src[py * width + px], r, g, b);
-                        yb[y * 8 + x] = (uint8_t)((77 * r + 150 * g + 29 * b) >> 8);
-                        int cb = ((-43 * r - 85 * g + 128 * b) >> 8) + 128;
-                        int cr = ((128 * r - 107 * g - 21 * b) >> 8) + 128;
-                        int cx = (bx * 8 + x) >> 1, cy = (by * 8 + y) >> 1;
-                        sumCb[cy * 8 + cx] += cb;
-                        sumCr[cy * 8 + cx] += cr;
-                    }
+    uint8_t *dst = chunk;
+    for (uint32_t mx = 0; mx < width; mx += 16, dst += 384) {
+        uint8_t *Cb = dst + 256, *Cr = dst + 320;
+        for (uint32_t by = 0; by < 16; by += 2) {
+            const uint16_t *p0 = src + (my + by) * width + mx;
+            const uint16_t *p1 = p0 + width;
+            for (uint32_t bx = 0; bx < 16; bx += 2) {
+                uint8_t *y0 = dst + ((by >> 3) * 2 + (bx >> 3)) * 64 + (by & 7) * 8 + (bx & 7);
+                int sr = 0, sg = 0, sb = 0;
+                const uint16_t px[4] = {p0[bx], p0[bx + 1], p1[bx], p1[bx + 1]};
+                for (int k = 0; k < 4; k++) {
+                    int r = (px[k] >> 11) & 0x1F;
+                    r = (r << 3) | (r >> 2);
+                    int g = (px[k] >> 5) & 0x3F;
+                    g = (g << 2) | (g >> 4);
+                    int b = px[k] & 0x1F;
+                    b = (b << 3) | (b >> 2);
+                    y0[(k >> 1) * 8 + (k & 1)] = (77 * r + 150 * g + 29 * b) >> 8;
+                    sr += r;
+                    sg += g;
+                    sb += b;
+                }
+                const uint32_t ci = (by >> 1) * 8 + (bx >> 1);
+                Cb[ci] = ((-43 * sr - 85 * sg + 128 * sb) >> 10) + 128;
+                Cr[ci] = ((128 * sr - 107 * sg - 21 * sb) >> 10) + 128;
             }
-        for (int i = 0; i < 64; i++) {
-            int a = sumCb[i] / 4, c = sumCr[i] / 4;
-            Cb[i] = (uint8_t)(a < 0 ? 0 : a > 255 ? 255 : a);
-            Cr[i] = (uint8_t)(c < 0 ? 0 : c > 255 ? 255 : c);
         }
-        dst += 384;
     }
 }

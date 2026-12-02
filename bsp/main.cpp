@@ -18,6 +18,8 @@ static uint8_t *const frame_buf = (uint8_t *)0x34000000;
 extern "C" int main(void)
 {
     HAL_Init();
+    SCB_EnableICache();
+    SCB_EnableDCache();
     SystemClock_Config();
     MX_GPIO_Init();
     MX_HPDMA1_Init();
@@ -60,6 +62,7 @@ extern "C" int main(void)
         ux_system_tasks_run();
 
         if (Csi::IsReady() && tx == IDLE) {
+            SCB_InvalidateDCache_by_Addr((void *)frame_buf, FRAME_SIZE);
             jpeg_len = jpeg.Encode((const uint16_t *)frame_buf, jpeg_out, sizeof(jpeg_out));
             Csi::StartCapture((uint32_t)frame_buf);
             if (jpeg_len) {
@@ -76,6 +79,7 @@ extern "C" int main(void)
                 default: break;
             }
         } else if (tx == SEND_DATA) {
+            SCB_CleanDCache_by_Addr((void *)jpeg_out, (jpeg_len + 31) & ~31u);
             auto res = Cdc::write(jpeg_out, jpeg_len);
             switch (res) {
                 case Cdc::Done:
