@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 """Просмотр кадров по USB CDC от STM32N6 (IMX335) на Qt.
 
-Протокол: magic(4) | w u16 | h u16 | size u32 | id u32 | данные
+Протокол кадров: magic(4) | w u16 | h u16 | size u32 | id u32 | данные
     'FRM1' — RGB565 little-endian
     'JPG1' — JPEG
+
+Протокол команд (хост -> плата): ASCII-строка "E<мкс>\\n", например "E1500\\n".
 
 В списке портов показываются только ACM/USB устройства:
 ttyACM*, ttyUSB*, usbmodem*, usbserial*, COM* с USB VID/PID.
@@ -57,6 +59,11 @@ RGB888 = _qt_enum(QtGui.QImage, "Format.Format_RGB888", "Format_RGB888")
 MAGICS = (b"FRM1", b"JPG1")
 HDR = struct.Struct("<4sHHII")
 
+# Экспозиция IMX335, мкс (ограничение сверху — VMAX при 30 fps)
+EXP_MIN_US = 10
+EXP_MAX_US = 33000
+EXP_DEFAULT_US = 33000
+
 
 # --------------------------------------------------------------------------
 # Порты: только ACM и USB
@@ -93,14 +100,29 @@ def list_ports():
 class Reader(QtCore.QThread):
     frame_received = _Signal(object)    # (magic, fid, w, h, data)
     error = _Signal(str)
+    opened = _Signal()
 
     def __init__(self, port, parent=None):
         super().__init__(parent)
         self.port = port
         self._stop = threading.Event()
+        self._ser = None
+        self._write_lock = threading.Lock()
 
     def stop(self):
         self._stop.set()
+
+    def send(self, data):
+        """Записать байты в порт (потокобезопасно)."""
+        with self._write_lock:
+            ser = self._ser
+            if ser is None or not ser.is_open:
+                return False
+            try:
+                ser.write(data)
+                return True
+            except Exception:
+                return False
 
     @staticmethod
     def _find(buf):
@@ -113,6 +135,10 @@ class Reader(QtCore.QThread):
         except Exception as e:
             self.error.emit(f"Не удалось открыть {self.port}: {e}")
             return
+
+        with self._write_lock:
+            self._ser = ser
+        self.opened.emit()
 
         buf = bytearray()
         try:
@@ -145,6 +171,8 @@ class Reader(QtCore.QThread):
         except Exception as e:
             self.error.emit(f"Ошибка порта: {e}")
         finally:
+            with self._write_lock:
+                self._ser = None
             try:
                 ser.close()
             except Exception:
@@ -272,6 +300,28 @@ class App(QtWidgets.QMainWindow):
 
         root.addLayout(bar)
 
+        exp_bar = QtWidgets.QHBoxLayout()
+        exp_bar.addWidget(QtWidgets.QLabel("Экспозиция:"))
+        self.exp_slider = QtWidgets.QSlider(HORIZONTAL)
+        self.exp_slider.setRange(EXP_MIN_US, EXP_MAX_US)
+        self.exp_slider.setValue(EXP_DEFAULT_US)
+        self.exp_slider.setFixedWidth(240)
+        self.exp_slider.setToolTip("Экспозиция IMX335, микросекунды")
+        self.exp_slider.valueChanged.connect(self._exp_slider_changed)
+        exp_bar.addWidget(self.exp_slider)
+
+        self.exp_spin = QtWidgets.QSpinBox()
+        self.exp_spin.setRange(EXP_MIN_US, EXP_MAX_US)
+        self.exp_spin.setValue(EXP_DEFAULT_US)
+        self.exp_spin.setSuffix(" мкс")
+        self.exp_spin.setFixedWidth(110)
+        self.exp_spin.setToolTip("Экспозиция IMX335, микросекунды")
+        self.exp_spin.valueChanged.connect(self._exp_spin_changed)
+        exp_bar.addWidget(self.exp_spin)
+
+        exp_bar.addStretch(1)
+        root.addLayout(exp_bar)
+
         self.view = ImageView()
         root.addWidget(self.view, 1)
 
@@ -281,6 +331,23 @@ class App(QtWidgets.QMainWindow):
 
     def _gain(self):
         return self.gain.value() / 10.0
+
+    # ---------------- Экспозиция ----------------
+    def _exp_slider_changed(self, value):
+        self.exp_spin.blockSignals(True)
+        self.exp_spin.setValue(value)
+        self.exp_spin.blockSignals(False)
+        self._send_exposure(value)
+
+    def _exp_spin_changed(self, value):
+        self.exp_slider.blockSignals(True)
+        self.exp_slider.setValue(value)
+        self.exp_slider.blockSignals(False)
+        self._send_exposure(value)
+
+    def _send_exposure(self, us):
+        if self.reader is not None:
+            self.reader.send(f"E{us}\n".encode("ascii"))
 
     # ---------------- Порты ----------------
     def _refresh_ports(self):
@@ -319,6 +386,7 @@ class App(QtWidgets.QMainWindow):
         self.reader = Reader(port)
         self.reader.frame_received.connect(self._on_frame)
         self.reader.error.connect(self._on_error)
+        self.reader.opened.connect(self._on_reader_opened)
         self.reader.start()
 
         self.btn_conn.setChecked(True)
@@ -326,6 +394,10 @@ class App(QtWidgets.QMainWindow):
         self.port_cb.setEnabled(False)
         self.btn_refresh.setEnabled(False)
         self.status.setText(f"Подключено к {port}, жду кадр...")
+
+    def _on_reader_opened(self):
+        # Порт открыт — применяем текущее значение экспозиции из UI
+        self._send_exposure(self.exp_spin.value())
 
     def _disconnect(self):
         if self.reader is not None:

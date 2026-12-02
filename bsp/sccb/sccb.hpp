@@ -7,13 +7,13 @@ template <class Bus> class Sccb : public ISccb {
   public:
     explicit constexpr Sccb() { Bus::Init(); }
 
-    bool Write(uint16_t addr, uint16_t reg, uint8_t &data) override
+    bool Write(uint16_t addr, uint16_t reg, uint8_t *data, uint32_t size = 1) override
     {
-        return Bus::WriteMem(addr, reg, &data, 1);
+        return Bus::WriteMem(addr, reg, data, size);
     }
-    bool Read(uint16_t addr, uint16_t reg, uint8_t &data) override
+    bool Read(uint16_t addr, uint16_t reg, uint8_t *data, uint32_t size = 1) override
     {
-        return Bus::ReadMem(addr, reg, &data, 1);
+        return Bus::ReadMem(addr, reg, data, size);
     }
 };
 

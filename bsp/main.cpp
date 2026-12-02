@@ -26,6 +26,24 @@ static DCMIPP_FullPlanarDstAddressTypeDef Planes()
     return {(uint32_t)plane_y, (uint32_t)plane_u, (uint32_t)plane_v};
 }
 
+/* Команда от хоста: E<мкс>\n (например "E1500\n") — установить экспозицию. */
+static void HandleCommand(Imx335 &cam, const char *line)
+{
+    if (line[0] != 'E' && line[0] != 'e')
+        return;
+    const char *p = line + 1;
+    while (*p == ' ' || *p == '=')
+        p++;
+    uint32_t us = 0;
+    bool has_digits = false;
+    for (; *p >= '0' && *p <= '9'; p++) {
+        us = us * 10 + uint32_t(*p - '0');
+        has_digits = true;
+    }
+    if (has_digits)
+        cam.SetExposure(us);
+}
+
 extern "C" int main(void)
 {
     HAL_Init();
@@ -42,6 +60,7 @@ extern "C" int main(void)
     static Sccb<I2c1> sccb;
     static Imx335 imx335(sccb);
     imx335.Init();
+    imx335.SetExposure(33000);
     imx335.SetStream(true);
 
     Csi::StartCapture(Planes());
@@ -67,8 +86,31 @@ extern "C" int main(void)
     uint32_t jpeg_len = 0;
     enum { IDLE, SEND_HDR, SEND_DATA } tx = IDLE;
 
+    /* Приём команд по CDC (обратное направление, не мешает отправке кадров). */
+    static uint8_t cmd_rx[64];
+    static char cmd_line[32];
+    uint32_t cmd_len = 0;
+
     while (1) {
         ux_system_tasks_run();
+
+        uint32_t got = 0;
+        if (Cdc::read(cmd_rx, sizeof(cmd_rx), &got) == Cdc::Done) {
+            for (uint32_t i = 0; i < got; i++) {
+                char c = char(cmd_rx[i]);
+                if (c == '\r' || c == '\n') {
+                    if (cmd_len) {
+                        cmd_line[cmd_len] = '\0';
+                        HandleCommand(imx335, cmd_line);
+                        cmd_len = 0;
+                    }
+                } else if (cmd_len < sizeof(cmd_line) - 1) {
+                    cmd_line[cmd_len++] = c;
+                } else {
+                    cmd_len = 0; /* строка слишком длинная — сбрасываем */
+                }
+            }
+        }
 
         if (Csi::IsReady() && tx == IDLE) {
             /* DCMIPP писал плоскости в обход кэша — сбрасываем устаревшие строки */

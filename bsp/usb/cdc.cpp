@@ -24,7 +24,7 @@ void Cdc::Init()
     delay_usb(1000);
 }
 
-Cdc::Status Cdc::read(uint8_t *buf, uint32_t len)
+Cdc::Status Cdc::read(uint8_t *buf, uint32_t len, uint32_t *received)
 {
     auto res = Error;
     if (cdc == UX_NULL) {
@@ -34,6 +34,9 @@ Cdc::Status Cdc::read(uint8_t *buf, uint32_t len)
     uint32_t retLen = 0;
     uint16_t ret = ux_device_class_cdc_acm_read_run(cdc, buf, len, &retLen);
     res = (ret == UX_STATE_NEXT && retLen > 0) ? Done : Wait;
+    if (received != nullptr) {
+        *received = (res == Done) ? retLen : 0;
+    }
     return res;
 }
 

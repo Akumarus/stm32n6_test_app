@@ -8,6 +8,8 @@ class Imx335 {
     bool Init();
     uint32_t ReadId();
     bool SetStream(bool on);
+    bool SetExposure(uint32_t us);
+    bool SetGain(uint32_t mDb);
     bool EnableTestPattern(uint8_t mode);
 
   private:
@@ -16,6 +18,9 @@ class Imx335 {
     static constexpr uint16_t Addr = 0x34;
     static constexpr uint16_t RegId = 0x3912;
     static constexpr uint16_t RegMode = 0x3000;
+    static constexpr uint16_t RegHold = 0x3001;
+    static constexpr uint16_t RegVmax = 0x3030;
+    static constexpr uint16_t RegShr = 0x3058;
 
     ISccb &sccb;
 };

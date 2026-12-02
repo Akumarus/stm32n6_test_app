@@ -16,7 +16,7 @@ class Cdc {
     Cdc() = delete;
 
     static void Init();
-    static Status read(uint8_t *buf, uint32_t len);
+    static Status read(uint8_t *buf, uint32_t len, uint32_t *received = nullptr);
     static Status write(uint8_t *buf, uint32_t len);
 
   private:

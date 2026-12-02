@@ -17,21 +17,64 @@ bool Imx335::Init()
 uint32_t Imx335::ReadId()
 {
     uint8_t data = 0xFF;
-    sccb.Read(Addr, RegId, data);
+    sccb.Read(Addr, RegId, &data);
     return data;
 }
 
 bool Imx335::SetStream(bool on)
 {
     uint8_t data = on ? 0x00 : 0x01;
-    return sccb.Write(Addr, RegMode, data);
+    return sccb.Write(Addr, RegMode, &data);
+}
+
+bool Imx335::SetExposure(uint32_t us)
+{
+    constexpr float LineUs = 1000000.f / 4500 / 30;
+
+    // VMAX — little-endian: 0x3030 младший байт, 0x3032 старший
+    uint8_t vb[3];
+    if (!sccb.Read(Addr, RegVmax + 0, &vb[0], 1))
+        return false;
+    if (!sccb.Read(Addr, RegVmax + 1, &vb[1], 1))
+        return false;
+    if (!sccb.Read(Addr, RegVmax + 2, &vb[2], 1))
+        return false;
+    uint32_t vmax = (uint32_t)vb[0] | ((uint32_t)vb[1] << 8) | ((uint32_t)vb[2] << 16);
+
+    uint32_t lines = (uint32_t)(us / LineUs);
+    if (lines >= vmax)
+        return false; // защита от underflow
+    uint32_t shr = vmax - lines;
+    if (shr < 9)
+        return false;
+
+    // HOLD = 1
+    uint8_t hold = 1;
+    if (!sccb.Write(Addr, RegHold, &hold, 1))
+        return false;
+
+    // SHR — little-endian: 0x3058 младший байт, 0x305A старший
+    uint8_t sb[3] = {uint8_t(shr), uint8_t(shr >> 8), uint8_t(shr >> 16)};
+    if (!sccb.Write(Addr, RegShr + 0, &sb[0], 1))
+        return false;
+    if (!sccb.Write(Addr, RegShr + 1, &sb[1], 1))
+        return false;
+    if (!sccb.Write(Addr, RegShr + 2, &sb[2], 1))
+        return false;
+
+    // HOLD = 0
+    hold = 0;
+    if (!sccb.Write(Addr, RegHold, &hold, 1))
+        return false;
+
+    return true;
 }
 
 bool Imx335::WriteTable(const imx335::Reg *regs, uint16_t n)
 {
     for (uint16_t i = 0; i < n; i++) {
         uint8_t v = regs[i].val;
-        if (!sccb.Write(Addr, regs[i].addr, v))
+        if (!sccb.Write(Addr, regs[i].addr, &v))
             return false;
     }
     return true;
@@ -39,7 +82,7 @@ bool Imx335::WriteTable(const imx335::Reg *regs, uint16_t n)
 
 bool Imx335::EnableTestPattern(uint8_t mode)
 {
-    sccb.Write(Addr, 0x329E, mode);
+    sccb.Write(Addr, 0x329E, &mode);
     static constexpr imx335::Reg en[] = {
         {0x3148, 0x10}, {0x3280, 0x00}, {0x329C, 0x01}, {0x32A0, 0x11},
         {0x3302, 0x00}, {0x3303, 0x00}, {0x336C, 0x00},
