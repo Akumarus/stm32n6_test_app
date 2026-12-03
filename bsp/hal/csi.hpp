@@ -12,6 +12,13 @@ class Csi {
     static bool StartCapture(const DCMIPP_FullPlanarDstAddressTypeDef &a);
     static bool StopStream();
 
+    /* Настройка выхода pipe1: crop по вертикали + downsize + pitch. */
+    static bool SetVideoMode(uint32_t outW, uint32_t outH,
+                             uint32_t inW, uint32_t inH,
+                             uint32_t cropVStart, uint32_t cropVSize);
+    /* 10 или 12 бит на входе CSI. */
+    static bool SetBitDepth(uint8_t bits);
+
     /* Баланс белого: усиления в тысячных долях (1000 = x1.0). */
     static bool SetWhiteBalance(uint32_t rMilli, uint32_t gMilli, uint32_t bMilli);
 

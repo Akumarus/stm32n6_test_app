@@ -1,4 +1,5 @@
 #include "csi.hpp"
+#include <cmath>
 
 bool Csi::Init()
 {
@@ -26,6 +27,62 @@ bool Csi::StopStream()
 {
     auto res = HAL_DCMIPP_CSI_PIPE_Stop(&hdcmipp, DCMIPP_PIPE1, DCMIPP_VIRTUAL_CHANNEL0);
     return (res == HAL_OK) ? true : false;
+}
+
+bool Csi::SetVideoMode(uint32_t outW, uint32_t outH,
+                       uint32_t inW, uint32_t inH,
+                       uint32_t cropVStart, uint32_t cropVSize)
+{
+    if (outW == 0 || outH == 0 || inW == 0 || inH == 0)
+        return false;
+
+    bool ok = true;
+
+    if (cropVSize == 0 || cropVSize == inH) {
+        cropVSize = inH;
+        HAL_DCMIPP_PIPE_DisableCrop(&hdcmipp, DCMIPP_PIPE1);
+    } else {
+        DCMIPP_CropConfTypeDef c = {};
+        c.HStart = 0;
+        c.VStart = cropVStart;
+        c.HSize = inW;
+        c.VSize = cropVSize;
+        c.PipeArea = DCMIPP_POSITIVE_AREA;
+        ok = (HAL_DCMIPP_PIPE_SetCropConfig(&hdcmipp, DCMIPP_PIPE1, &c) == HAL_OK);
+        ok = (HAL_DCMIPP_PIPE_EnableCrop(&hdcmipp, DCMIPP_PIPE1) == HAL_OK) && ok;
+    }
+
+    DCMIPP_PipeConfTypeDef pc = {};
+    pc.FrameRate = DCMIPP_FRAME_RATE_ALL;
+    pc.PixelPipePitch = outW;
+    pc.PixelPackerFormat = DCMIPP_PIXEL_PACKER_FORMAT_YUV420_3;
+    ok = (HAL_DCMIPP_PIPE_SetConfig(&hdcmipp, DCMIPP_PIPE1, &pc) == HAL_OK) && ok;
+
+    DCMIPP_DownsizeTypeDef d = {};
+    d.HRatio = (uint32_t)(((float)inW / (float)outW) * 8192.F);
+    d.VRatio = (uint32_t)(((float)cropVSize / (float)outH) * 8192.F);
+    d.HSize = outW;
+    d.VSize = outH;
+    d.HDivFactor = (uint32_t)std::floor((1024.F * 8192.F - 1.F) / (float)d.HRatio);
+    d.VDivFactor = (uint32_t)std::floor((1024.F * 8192.F - 1.F) / (float)d.VRatio);
+
+    ok = (HAL_DCMIPP_PIPE_SetDownsizeConfig(&hdcmipp, DCMIPP_PIPE1, &d) == HAL_OK) && ok;
+    ok = (HAL_DCMIPP_PIPE_EnableDownsize(&hdcmipp, DCMIPP_PIPE1) == HAL_OK) && ok;
+    return ok;
+}
+
+bool Csi::SetBitDepth(uint8_t bits)
+{
+    DCMIPP_CSI_PIPE_ConfTypeDef cfg = {};
+    cfg.DataTypeMode = DCMIPP_DTMODE_DTIDA;
+    cfg.DataTypeIDA = (bits == 12) ? DCMIPP_DT_RAW12 : DCMIPP_DT_RAW10;
+    cfg.DataTypeIDB = cfg.DataTypeIDA;
+
+    if (HAL_DCMIPP_CSI_PIPE_SetConfig(&hdcmipp, DCMIPP_PIPE1, &cfg) != HAL_OK)
+        return false;
+
+    uint32_t fmt = (bits == 12) ? DCMIPP_CSI_DT_BPP12 : DCMIPP_CSI_DT_BPP10;
+    return HAL_DCMIPP_CSI_SetVCConfig(&hdcmipp, 0, fmt) == HAL_OK;
 }
 
 namespace {

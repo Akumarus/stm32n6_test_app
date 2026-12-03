@@ -17,7 +17,7 @@ class Jpeg {
     void PackRow(uint32_t row);
     void Recover();
 
-    static constexpr uint32_t MaxWidth = 640;
+    static constexpr uint32_t MaxWidth = 2560;
     static constexpr uint32_t RowBytesMax = (MaxWidth / 16) * 384;
 
     JPEG_ConfTypeDef conf = {};

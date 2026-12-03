@@ -7,33 +7,122 @@
 #include "imx335.hpp"
 #include "jpeg.hpp"
 #include "sccb.hpp"
+#include "xspi.h"
 
-/* Кадр 640x480 YUV 4:2:0, три плоскости подряд в AXISRAM1:
-   Y (640*480), U (320*240), V (320*240) = 460800 байт.
-   Проверьте, что линкер не использует 0x34000000..0x3407D000 */
-#define FRAME_W 640
-#define FRAME_H 480
+/* PSRAM (XSPI1) должна быть non-cacheable: в неё пишут DCMIPP и JPEG-DMA,
+   а читает CPU/USB. Иначе кэш даёт розовый оттенок и артефакты. */
+static void MPU_ConfigPsram()
+{
+    MPU_Attributes_InitTypeDef attr = {0};
+    MPU_Region_InitTypeDef region = {0};
 
-static constexpr uint32_t Y_SIZE = FRAME_W * FRAME_H;
-static constexpr uint32_t C_SIZE = Y_SIZE / 4;
-static constexpr uint32_t FRAME_BYTES = Y_SIZE + 2 * C_SIZE; // 460800
-static uint8_t *const plane_y = (uint8_t *)0x34000000;
-static uint8_t *const plane_u = plane_y + Y_SIZE; // 0x3404B000, кратно 32
-static uint8_t *const plane_v = plane_u + C_SIZE; // 0x3405DC00, кратно 32
+    HAL_MPU_Disable();
+
+    attr.Number = MPU_ATTRIBUTES_NUMBER0;
+    attr.Attributes = INNER_OUTER(MPU_NOT_CACHEABLE);
+    HAL_MPU_ConfigMemoryAttributes(&attr);
+
+    region.Enable = MPU_REGION_ENABLE;
+    region.Number = MPU_REGION_NUMBER0;
+    region.AttributesIndex = MPU_ATTRIBUTES_NUMBER0;
+    region.BaseAddress = 0x90000000u;
+    region.LimitAddress = 0x92000000u - 1u;
+    region.AccessPermission = MPU_REGION_ALL_RW;
+    region.DisableExec = MPU_INSTRUCTION_ACCESS_DISABLE;
+    region.IsShareable = MPU_ACCESS_NOT_SHAREABLE;
+    HAL_MPU_ConfigRegion(&region);
+
+    HAL_MPU_Enable(MPU_PRIVILEGED_DEFAULT);
+}
+
+/* Кадровые плоскости: 640x480 / HD — во внутренней AXISRAM,
+   FullHD / 2K — во внешней PSRAM (XSPI1). */
+static uint32_t frameW = 640;
+static uint32_t frameH = 480;
+static uint8_t *frameBase = (uint8_t *)0x34000000;
+static uint32_t frameYSize = 640 * 480;
+static uint32_t frameCSize = frameYSize / 4;
+static uint32_t frameBytes = frameYSize + 2 * frameCSize;
+
+static uint8_t *jpegOut = (uint8_t *)0x34152000;
+static uint32_t JpegOutSize = 0x2E000u; /* 188 КБ, до 0x34180000 */
+static bool psramReady = false;
+
+static void SetVideoBuffers(bool external)
+{
+    if (external) {
+        /* FullHD/2K: кадр и JPEG — во внешней PSRAM (XSPI1, 0x90000000) */
+        frameBase = (uint8_t *)0x90000000;
+        jpegOut = (uint8_t *)0x91000000;
+        JpegOutSize = 2u * 1024u * 1024u;
+    } else {
+        frameBase = (uint8_t *)0x34000000;
+        jpegOut = (uint8_t *)0x34152000;
+        JpegOutSize = 0x2E000u;
+    }
+}
+
+static void SetFrameSize(uint32_t w, uint32_t h)
+{
+    frameW = w;
+    frameH = h;
+    frameYSize = w * h;
+    frameCSize = frameYSize / 4;
+    frameBytes = frameYSize + 2 * frameCSize;
+}
 
 static DCMIPP_FullPlanarDstAddressTypeDef Planes()
 {
-    return {(uint32_t)plane_y, (uint32_t)plane_u, (uint32_t)plane_v};
+    uint8_t *y = frameBase;
+    uint8_t *u = y + frameYSize;
+    uint8_t *v = u + frameCSize;
+    return {(uint32_t)y, (uint32_t)u, (uint32_t)v};
 }
 
 /* Команды от хоста (ASCII-строка, \n):
    E<мкс>         — экспозиция, например "E1500"
    G<мдБ>         — усиление сенсора, например "G3000" (3.0 дБ)
-   W<r>,<g>,<b>   — баланс белого, усиления x1000, например "W1500,1000,1800" */
+   W<r>,<g>,<b>   — баланс белого, усиления x1000, например "W1500,1000,1800"
+   M<0|1>         — сенсор: 0 = 2592x1944, 1 = 1312x972 (2x2 binning)
+   O<0|1>         — выход pipe1: 0 = 640x480, 1 = HD 1280x720
+   D<10|12>       — битность сенсора */
+static int pendingSensorMode = -1;
+static int pendingBitDepth = -1;
+static int pendingOutputMode = -1;
+static uint8_t sensorMode = 0;
+static uint8_t bitDepth = 10;
+static uint8_t outputMode = 0;
+
 static void HandleCommand(Imx335 &cam, const char *line)
 {
     char cmd = line[0];
     const char *p = line + 1;
+
+    if (cmd == 'O' || cmd == 'o' || cmd == 'D' || cmd == 'd') {
+        while (*p == ' ' || *p == '=')
+            p++;
+        uint32_t v = 0;
+        bool has_digits = false;
+        for (; *p >= '0' && *p <= '9'; p++) {
+            v = v * 10 + uint32_t(*p - '0');
+            has_digits = true;
+        }
+        if (!has_digits)
+            return;
+        if (cmd == 'O' || cmd == 'o')
+            pendingOutputMode = (v <= 3) ? int(v) : 0;
+        else
+            pendingBitDepth = (v == 12) ? 12 : 10;
+        return;
+    }
+
+    if (cmd == 'M' || cmd == 'm') {
+        while (*p == ' ' || *p == '=')
+            p++;
+        if (*p >= '0' && *p <= '9')
+            pendingSensorMode = (*p == '1') ? 1 : 0;
+        return;
+    }
 
     if (cmd == 'W' || cmd == 'w') {
         uint32_t v[3] = {0, 0, 0};
@@ -70,10 +159,12 @@ static void HandleCommand(Imx335 &cam, const char *line)
 extern "C" int main(void)
 {
     HAL_Init();
+    MPU_ConfigPsram();
     SCB_EnableICache();
     SCB_EnableDCache();
     SystemClock_Config();
     MX_GPIO_Init();
+    psramReady = (PSRAM_Init() != 0);
     MX_HPDMA1_Init();
     Cdc::Init();
     Csi::Init();
@@ -86,12 +177,12 @@ extern "C" int main(void)
     imx335.SetExposure(30000);
     imx335.SetStream(true);
 
-    Csi::StartCapture(Planes());
-
     static Jpeg jpeg;
-    static uint8_t jpeg_out[100 * 1024] __attribute__((aligned(32)));
-    if (!jpeg.Init(FRAME_W, FRAME_H, 82))
+    SetFrameSize(640, 480);
+    if (!jpeg.Init(frameW, frameH, 82))
         Error_Handler();
+
+    Csi::StartCapture(Planes());
 
     SystemIsolation_Config();
 
@@ -135,13 +226,68 @@ extern "C" int main(void)
             }
         }
 
+        if ((pendingSensorMode >= 0 || pendingBitDepth >= 0 ||
+             pendingOutputMode >= 0) && tx == IDLE) {
+            if (pendingSensorMode >= 0)
+                sensorMode = uint8_t(pendingSensorMode);
+            if (pendingBitDepth >= 0)
+                bitDepth = uint8_t(pendingBitDepth);
+            if (pendingOutputMode >= 0)
+                outputMode = uint8_t(pendingOutputMode);
+            pendingSensorMode = pendingBitDepth = pendingOutputMode = -1;
+
+            uint32_t inW = sensorMode ? 1312 : 2592;
+            uint32_t inH = sensorMode ? 972 : 1944;
+
+            uint32_t outW = 640, outH = 480;
+            switch (outputMode) {
+                case 3: outW = 2560; outH = 1440; break;
+                case 2: outW = 1920; outH = 1080; break;
+                case 1: outW = 1280; outH = 720; break;
+                default: outW = 640; outH = 480; break;
+            }
+
+            /* binning не умеет апскейлить: максимум HD */
+            if (sensorMode && outputMode > 1) {
+                outputMode = 1;
+                outW = 1280;
+                outH = 720;
+            }
+            /* без PSRAM FullHD/2K недоступны */
+            if (outputMode >= 2 && !psramReady) {
+                outputMode = 1;
+                outW = 1280;
+                outH = 720;
+            }
+
+            bool external = (outputMode >= 2);
+            uint32_t cropV = outputMode ? (sensorMode ? 738 : 1458) : inH;
+            uint32_t cropStart = ((inH - cropV) / 2) & ~1u;
+
+            Csi::StopStream();
+            imx335.SetStream(false);
+            imx335.SetMode(sensorMode, bitDepth);
+            Csi::SetBitDepth(bitDepth);
+            Csi::SetVideoMode(outW, outH, inW, inH, cropStart, cropV);
+            SetVideoBuffers(external);
+            SetFrameSize(outW, outH);
+            if (!jpeg.Init(outW, outH, 82))
+                Error_Handler();
+            imx335.SetStream(true);
+            Csi::StartCapture(Planes());
+        }
+
         if (Csi::IsReady() && tx == IDLE) {
             /* DCMIPP писал плоскости в обход кэша — сбрасываем устаревшие строки */
-            SCB_InvalidateDCache_by_Addr((void *)plane_y, FRAME_BYTES);
-            jpeg_len = jpeg.Encode(plane_y, plane_u, plane_v, jpeg_out, sizeof(jpeg_out));
+            SCB_InvalidateDCache_by_Addr((void *)frameBase, frameBytes);
+            uint8_t *y = frameBase;
+            uint8_t *u = y + frameYSize;
+            uint8_t *v = u + frameCSize;
+            jpeg_len = jpeg.Encode(y, u, v, jpegOut, JpegOutSize);
             Csi::StartCapture(Planes());
             if (jpeg_len) {
-                hdr = {{'J', 'P', 'G', '1'}, FRAME_W, FRAME_H, jpeg_len, frame_id++};
+                hdr = {{'J', 'P', 'G', '1'}, uint16_t(frameW), uint16_t(frameH),
+                       jpeg_len, frame_id++};
                 tx = SEND_HDR;
             }
         }
@@ -154,8 +300,8 @@ extern "C" int main(void)
                 default: break;
             }
         } else if (tx == SEND_DATA) {
-            SCB_CleanDCache_by_Addr((void *)jpeg_out, (jpeg_len + 31) & ~31u);
-            auto res = Cdc::write(jpeg_out, jpeg_len);
+            SCB_CleanDCache_by_Addr((void *)jpegOut, (jpeg_len + 31) & ~31u);
+            auto res = Cdc::write(jpegOut, jpeg_len);
             switch (res) {
                 case Cdc::Done:
                 case Cdc::Error: tx = IDLE; break;

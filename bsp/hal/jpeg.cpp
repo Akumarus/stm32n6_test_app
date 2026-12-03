@@ -44,13 +44,13 @@ extern "C" void HAL_JPEG_ErrorCallback(JPEG_HandleTypeDef *h) { g_halErr = h->Er
 
 bool Jpeg::Init(uint32_t w, uint32_t h, uint32_t q)
 {
-    if ((w % 16) || (h % 16) || w > MaxWidth || w == 0 || h == 0)
+    if ((w % 16) || w > MaxWidth || w == 0 || h == 0)
         return false;
 
     width = w;
     height = h;
     rowBytes = (w / 16) * 384;
-    rows = h / 16;
+    rows = (h + 15) / 16;
     g_self = this;
     lastError = 0;
 
@@ -141,19 +141,27 @@ void Jpeg::PackRow(uint32_t r)
 {
     const uint32_t my = r * 16;
     const uint32_t cw = width / 2;
+    const uint32_t ch = height / 2;
     uint8_t *dst = chunk;
     for (uint32_t mx = 0; mx < width; mx += 16, dst += 384) {
         for (uint32_t b = 0; b < 4; b++) {
-            const uint8_t *s = Y + (my + (b >> 1) * 8) * width + mx + (b & 1) * 8;
             uint8_t *d = dst + b * 64;
-            for (int i = 0; i < 8; i++, s += width, d += 8)
-                memcpy(d, s, 8);
+            for (int i = 0; i < 8; i++) {
+                uint32_t yrow = my + (b >> 1) * 8 + i;
+                if (yrow >= height)
+                    yrow = height - 1; /* неполный нижний MCU — дублируем строку */
+                const uint8_t *s = Y + yrow * width + mx + (b & 1) * 8;
+                memcpy(d + i * 8, s, 8);
+            }
         }
-        const uint8_t *su = Cb + (my / 2) * cw + mx / 2;
-        const uint8_t *sv = Cr + (my / 2) * cw + mx / 2;
         for (int i = 0; i < 8; i++) {
-            memcpy(dst + 256 + i * 8, su + i * cw, 8);
-            memcpy(dst + 320 + i * 8, sv + i * cw, 8);
+            uint32_t crow = my / 2 + i;
+            if (crow >= ch)
+                crow = (ch > 0) ? ch - 1 : 0;
+            const uint8_t *su = Cb + crow * cw + mx / 2;
+            const uint8_t *sv = Cr + crow * cw + mx / 2;
+            memcpy(dst + 256 + i * 8, su, 8);
+            memcpy(dst + 320 + i * 8, sv, 8);
         }
     }
 }

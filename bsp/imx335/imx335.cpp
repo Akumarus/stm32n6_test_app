@@ -2,21 +2,56 @@
 
 bool Imx335::Init()
 {
+    return SetMode(0, 10);
+}
+
+bool Imx335::SetMode(uint8_t mode, uint8_t bits)
+{
     bool res = WriteTable(imx335::Res2592x1944,
-                          sizeof(imx335::Res2592x1944) / sizeof(imx335::Res2592x1944[0]));
-    res = WriteTable(imx335::Mode2Lane10bit,
-                     sizeof(imx335::Mode2Lane10bit) / sizeof(imx335::Mode2Lane10bit[0]));
+                          sizeof(imx335::Res2592x1944) /
+                              sizeof(imx335::Res2592x1944[0]));
 
-    /* VMAX = 4500 строк (0x1194) — фиксируем 30 fps.
-       Тогда 1H = 7.407 мкс, и экспозиция, кратная 10 мс, точно
-       соответствует целому числу строк (антифликер 50 Гц). */
-    static constexpr imx335::Reg Framerate30[] = {
-        {0x3030, 0x94}, {0x3031, 0x11}, {0x3032, 0x00},
-    };
-    res = WriteTable(Framerate30, sizeof(Framerate30) / sizeof(Framerate30[0]));
+    if (mode != 0) {
+        /* 2x2 binning: 1312x972, строка короче в 2 раза */
+        res = WriteTable(imx335::ResBinning1312x972,
+                         sizeof(imx335::ResBinning1312x972) /
+                             sizeof(imx335::ResBinning1312x972[0])) &&
+              res;
+        res = WriteTable(imx335::VmaxBinning,
+                         sizeof(imx335::VmaxBinning) /
+                             sizeof(imx335::VmaxBinning[0])) &&
+              res;
+        linesPerMs = 270;   /* 9000 строк / 33.3 мс */
+        currentMode = 1;
+    } else {
+        res = WriteTable(imx335::VmaxFull,
+                         sizeof(imx335::VmaxFull) /
+                             sizeof(imx335::VmaxFull[0])) &&
+              res;
+        linesPerMs = 135;   /* 4500 строк / 33.3 мс */
+        currentMode = 0;
+    }
 
-    // res = SetStream(true);
+    if (bits == 12) {
+        res = WriteTable(imx335::Mode2Lane12bit,
+                         sizeof(imx335::Mode2Lane12bit) /
+                             sizeof(imx335::Mode2Lane12bit[0])) &&
+              res;
+        bitDepth = 12;
+    } else {
+        res = WriteTable(imx335::Mode2Lane10bit,
+                         sizeof(imx335::Mode2Lane10bit) /
+                             sizeof(imx335::Mode2Lane10bit[0])) &&
+              res;
+        bitDepth = 10;
+    }
+
     HAL_Delay(20);
+
+    /* После смены режима восстанавливаем последние экспозицию и усиление */
+    SetExposure(lastExposureUs);
+    SetGain(lastGainMdb);
+
     return res;
 }
 
@@ -35,9 +70,9 @@ bool Imx335::SetStream(bool on)
 
 bool Imx335::SetExposure(uint32_t us)
 {
-    // 1H = 1e6 / (4500 * 30) мкс. Считаем строки целочисленно,
-    // чтобы 10 мс давали ровно 1350 строк (важно для антифликера 50 Гц).
-    uint32_t lines = (uint32_t)(((uint64_t)us * 135u + 500u) / 1000u);
+    // Строки считаем целочисленно; linesPerMs зависит от режима сенсора,
+    // чтобы 10 мс давали целое число строк (антифликер 50 Гц).
+    uint32_t lines = (uint32_t)(((uint64_t)us * linesPerMs + 500u) / 1000u);
 
     // VMAX — little-endian: 0x3030 младший байт, 0x3032 старший
     uint8_t vb[3];
@@ -74,6 +109,7 @@ bool Imx335::SetExposure(uint32_t us)
     if (!sccb.Write(Addr, RegHold, &hold, 1))
         return false;
 
+    lastExposureUs = us;
     return true;
 }
 
@@ -95,6 +131,7 @@ bool Imx335::SetGain(uint32_t mDb)
     if (!sccb.Write(Addr, RegHold, &hold, 1))
         return false;
 
+    lastGainMdb = mDb;
     return true;
 }
 

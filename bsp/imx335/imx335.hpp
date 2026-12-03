@@ -8,6 +8,7 @@ class Imx335 {
     bool Init();
     uint32_t ReadId();
     bool SetStream(bool on);
+    bool SetMode(uint8_t mode, uint8_t bits = 10); // mode: 0=2592x1944, 1=1312x972 bin; bits: 10/12
     bool SetExposure(uint32_t us);
     bool SetGain(uint32_t mDb);
     bool EnableTestPattern(uint8_t mode);
@@ -22,6 +23,12 @@ class Imx335 {
     static constexpr uint16_t RegVmax = 0x3030;
     static constexpr uint16_t RegShr = 0x3058;
     static constexpr uint16_t RegGain = 0x30E8;
+
+    uint32_t linesPerMs = 135;      // строк на 1 мс (полный режим)
+    uint32_t lastExposureUs = 30000;
+    uint32_t lastGainMdb = 0;
+    uint8_t currentMode = 0;
+    uint8_t bitDepth = 10;
 
     ISccb &sccb;
 };

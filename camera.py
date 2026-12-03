@@ -76,7 +76,7 @@ AG_STEP_DB = 0.3
 
 # Баланс белого (DCMIPP ISP gain): усиления x1000, зелёный фиксирован на 1.0
 WB_MIN_MILLI = 250
-WB_MAX_MILLI = 4000
+WB_MAX_MILLI = 4000 
 WB_DEFAULT_R_MILLI = 1500
 WB_DEFAULT_G_MILLI = 1000
 WB_DEFAULT_B_MILLI = 1800
@@ -469,6 +469,43 @@ class App(QtWidgets.QMainWindow):
         diag_bar.addStretch(1)
         root.addLayout(diag_bar)
 
+        video_bar = QtWidgets.QHBoxLayout()
+
+        video_bar.addWidget(QtWidgets.QLabel("Выход:"))
+        self.out_res_cb = QtWidgets.QComboBox()
+        self.out_res_cb.addItem("640×480", 0)
+        self.out_res_cb.addItem("HD 1280×720", 1)
+        self.out_res_cb.addItem("FullHD 1920×1080", 2)
+        self.out_res_cb.addItem("2K 2560×1440", 3)
+        self.out_res_cb.setFixedWidth(220)
+        self.out_res_cb.setToolTip(
+            "Разрешение выхода pipe1. FullHD/2K используют PSRAM")
+        self.out_res_cb.currentIndexChanged.connect(self._output_res_changed)
+        video_bar.addWidget(self.out_res_cb)
+
+        video_bar.addSpacing(16)
+        video_bar.addWidget(QtWidgets.QLabel("Сенсор:"))
+        self.sensor_mode_cb = QtWidgets.QComboBox()
+        self.sensor_mode_cb.addItem("2592×1944", 0)
+        self.sensor_mode_cb.addItem("1312×972 (2×2 bin)", 1)
+        self.sensor_mode_cb.setFixedWidth(160)
+        self.sensor_mode_cb.setToolTip("Режим сенсора: полный или 2×2 binning")
+        self.sensor_mode_cb.currentIndexChanged.connect(self._sensor_mode_changed)
+        video_bar.addWidget(self.sensor_mode_cb)
+
+        video_bar.addSpacing(16)
+        video_bar.addWidget(QtWidgets.QLabel("Битность:"))
+        self.bit_depth_cb = QtWidgets.QComboBox()
+        self.bit_depth_cb.addItem("10 бит", 10)
+        self.bit_depth_cb.addItem("12 бит", 12)
+        self.bit_depth_cb.setFixedWidth(80)
+        self.bit_depth_cb.setToolTip("Битность сенсора (наружу всё равно JPEG 8 бит)")
+        self.bit_depth_cb.currentIndexChanged.connect(self._bit_depth_changed)
+        video_bar.addWidget(self.bit_depth_cb)
+
+        video_bar.addStretch(1)
+        root.addLayout(video_bar)
+
         self.view = ImageView()
         root.addWidget(self.view, 1)
 
@@ -527,6 +564,57 @@ class App(QtWidgets.QMainWindow):
         value = self._snap_exposure(self.exp_spin.value())
         self._set_exposure_value(value)
         self._send_exposure(value)
+
+    # ---------------- Режим сенсора ----------------
+    def _send_sensor_mode(self):
+        if self.reader is not None:
+            mode = int(self.sensor_mode_cb.currentData() or 0)
+            self.reader.send(f"M{mode}\n".encode("ascii"))
+
+    def _sensor_mode_changed(self, _index):
+        # После смены режима авто-экспозиции нужно заново сойтись
+        self._ae_luma = None
+        self._ae_hi = None
+        self._ae_last = 0.0
+        self._awb_last = 0.0
+        self._update_out_res_availability()
+        self._send_sensor_mode()
+
+    def _update_out_res_availability(self):
+        binning = int(self.sensor_mode_cb.currentData() or 0) == 1
+        for idx in (2, 3):
+            try:
+                item = self.out_res_cb.model().item(idx)
+                if item is not None:
+                    item.setEnabled(not binning)
+            except Exception:
+                pass
+        if binning and int(self.out_res_cb.currentData() or 0) > 1:
+            self.out_res_cb.setCurrentIndex(1)
+
+    # ---------------- Выходное разрешение / битность ----------------
+    def _send_output_res(self):
+        if self.reader is not None:
+            mode = int(self.out_res_cb.currentData() or 0)
+            self.reader.send(f"O{mode}\n".encode("ascii"))
+
+    def _output_res_changed(self, _index):
+        self._ae_luma = None
+        self._ae_hi = None
+        self._ae_last = 0.0
+        self._awb_last = 0.0
+        self._send_output_res()
+
+    def _send_bit_depth(self):
+        if self.reader is not None:
+            bits = int(self.bit_depth_cb.currentData() or 10)
+            self.reader.send(f"D{bits}\n".encode("ascii"))
+
+    def _bit_depth_changed(self, _index):
+        self._ae_luma = None
+        self._ae_hi = None
+        self._ae_last = 0.0
+        self._send_bit_depth()
 
     # ---------------- Усиление ----------------
     def _ag_code(self):
@@ -789,6 +877,9 @@ class App(QtWidgets.QMainWindow):
         self._send_exposure(value)
         self._send_gain(self._ag_code() * 300)
         self._send_wb()
+        self._send_sensor_mode()
+        self._send_output_res()
+        self._send_bit_depth()
 
     def _disconnect(self):
         if self.reader is not None:
