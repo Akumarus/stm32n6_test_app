@@ -11,6 +11,7 @@ class Imx335 {
     bool SetMode(uint8_t mode, uint8_t bits = 10); // mode: 0=2592x1944, 1=1312x972 bin; bits: 10/12
     bool SetExposure(uint32_t us);
     bool SetGain(uint32_t mDb);
+    bool SetExposureGain(uint32_t us, uint32_t mDb); // одним HOLD-окном
     bool EnableTestPattern(uint8_t mode);
 
   private:

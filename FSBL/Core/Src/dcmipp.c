@@ -129,8 +129,15 @@ cc.RR = C( 0.5f);    cc.RG = C(-0.4187f); cc.RB = C(-0.0813f); cc.RA = 128;
 cc.GR = C( 0.299f);  cc.GG = C( 0.587f);  cc.GB = C( 0.114f);  cc.GA = 0;
 /* строка B -> Cb (U-плоскость) */
 cc.BR = C(-0.1687f); cc.BG = C(-0.3313f); cc.BB = C( 0.5f);    cc.BA = 128;
-  if (HAL_DCMIPP_PIPE_SetISPColorConversionConfig(&hdcmipp, DCMIPP_PIPE1, &cc) != HAL_OK) Error_Handler();
-  if (HAL_DCMIPP_PIPE_EnableISPColorConversion(&hdcmipp, DCMIPP_PIPE1) != HAL_OK) Error_Handler();
+  /* YUV-конверсию делаем штатным блоком YUVConv (как в ST-примерах).
+     Тогда гамма ниже применяется к RGB, а не к Y/U/V — это и был источник
+     фиолетового оттенка, когда гамма стояла после ISP ColorConv. */
+  HAL_DCMIPP_PIPE_DisableISPColorConversion(&hdcmipp, DCMIPP_PIPE1);
+  if (HAL_DCMIPP_PIPE_SetYUVConversionConfig(&hdcmipp, DCMIPP_PIPE1, &cc) != HAL_OK) Error_Handler();
+  if (HAL_DCMIPP_PIPE_EnableYUVConversion(&hdcmipp, DCMIPP_PIPE1) != HAL_OK) Error_Handler();
+
+  /* Гамма: вытягивает тени/средние тона, не трогая цветоразностные каналы */
+  if (HAL_DCMIPP_PIPE_EnableGammaConversion(&hdcmipp, DCMIPP_PIPE1) != HAL_OK) Error_Handler();
 
   /* ВАЖНО: гамма здесь пока НЕ включается.
      В текущей схеме YUV-конверсия сделана в блоке ISP ColorConv, а гамма

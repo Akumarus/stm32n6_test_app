@@ -135,6 +135,54 @@ bool Imx335::SetGain(uint32_t mDb)
     return true;
 }
 
+bool Imx335::SetExposureGain(uint32_t us, uint32_t mDb)
+{
+    /* Экспозиция и усиление в одном HOLD-окне, чтобы не было промежуточного
+       кадра с несогласованными настройками (важно для авто-экспозиции). */
+    uint32_t lines = (uint32_t)(((uint64_t)us * linesPerMs + 500u) / 1000u);
+
+    uint8_t vb[3];
+    if (!sccb.Read(Addr, RegVmax + 0, &vb[0], 1))
+        return false;
+    if (!sccb.Read(Addr, RegVmax + 1, &vb[1], 1))
+        return false;
+    if (!sccb.Read(Addr, RegVmax + 2, &vb[2], 1))
+        return false;
+    uint32_t vmax = (uint32_t)vb[0] | ((uint32_t)vb[1] << 8) | ((uint32_t)vb[2] << 16);
+
+    if (lines >= vmax)
+        return false;
+    uint32_t shr = vmax - lines;
+    if (shr < 9)
+        return false;
+
+    if (mDb > 30000)
+        mDb = 30000;
+    uint8_t code = uint8_t(mDb / 300);
+
+    uint8_t hold = 1;
+    if (!sccb.Write(Addr, RegHold, &hold, 1))
+        return false;
+
+    uint8_t sb[3] = {uint8_t(shr), uint8_t(shr >> 8), uint8_t(shr >> 16)};
+    if (!sccb.Write(Addr, RegShr + 0, &sb[0], 1))
+        return false;
+    if (!sccb.Write(Addr, RegShr + 1, &sb[1], 1))
+        return false;
+    if (!sccb.Write(Addr, RegShr + 2, &sb[2], 1))
+        return false;
+    if (!sccb.Write(Addr, RegGain, &code, 1))
+        return false;
+
+    hold = 0;
+    if (!sccb.Write(Addr, RegHold, &hold, 1))
+        return false;
+
+    lastExposureUs = us;
+    lastGainMdb = mDb;
+    return true;
+}
+
 bool Imx335::WriteTable(const imx335::Reg *regs, uint16_t n)
 {
     for (uint16_t i = 0; i < n; i++) {

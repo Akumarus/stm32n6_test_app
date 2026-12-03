@@ -51,7 +51,7 @@ static bool psramReady = false;
 static void SetVideoBuffers(bool external)
 {
     if (external) {
-        /* FullHD/2K: кадр и JPEG — во внешней PSRAM (XSPI1, 0x90000000) */
+        /* FullHD/2K: кадр и JPEG — во внешней PSRAM */
         frameBase = (uint8_t *)0x90000000;
         jpegOut = (uint8_t *)0x91000000;
         JpegOutSize = 2u * 1024u * 1024u;

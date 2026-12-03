@@ -90,12 +90,17 @@ AE_MAX_STEP = 1.6        # максимальное изменение ярко�
 AE_HIGHLIGHT_PCT = 99.9  # перцентиль для контроля пересвета
 AE_HIGHLIGHT_MAX = 250   # держим яркие пиксели ниже этого уровня
 AE_MIN_MEAN = 90         # не даём защите от пересвета увести кадр темнее
+AE_SETTLE_FRAMES = 4     # сколько кадров ждать после изменения (лаг пайплайна)
 
 # Авто-баланс белого (gray-world)
 AWB_INTERVAL = 0.4       # секунд между шагами
 AWB_ALPHA = 0.4          # доля коррекции за шаг
 AWB_MIN_LUMA = 20        # игнорируем слишком тёмные пиксели
 AWB_MAX_LUMA = 235       # и пересвеченные
+AWB_SETTLE_FRAMES = 3
+
+# Софт-HDR: две экспозиции (длинная/короткая) и объединение в Python
+HDR_SETTLE_FRAMES = 3
 
 
 # --------------------------------------------------------------------------
@@ -288,7 +293,16 @@ class App(QtWidgets.QMainWindow):
         self._ae_last = 0.0
         self._ae_luma = None
         self._ae_hi = None
+        self._ae_hold = 0
         self._awb_last = 0.0
+        self._awb_hold = 0
+        self._last_fid = None
+        self._hdr_phase = "long"
+        self._hdr_count = 0
+        self._hdr_long_img = None
+        self._hdr_last_qimage = None
+        self._hdr_long_us = 20000
+        self._hdr_short_us = 10000
 
         self._build_ui()
         self._refresh_ports()
@@ -466,6 +480,13 @@ class App(QtWidgets.QMainWindow):
         self.flicker_cb.currentIndexChanged.connect(self._flicker_changed)
         diag_bar.addWidget(self.flicker_cb)
 
+        diag_bar.addSpacing(16)
+        self.hdr_cb = QtWidgets.QCheckBox("HDR (2 кадра)")
+        self.hdr_cb.setToolTip(
+            "Две экспозиции (длинная/короткая) и объединение в Python; fps ниже примерно вдвое")
+        self.hdr_cb.toggled.connect(self._toggle_hdr)
+        diag_bar.addWidget(self.hdr_cb)
+
         diag_bar.addStretch(1)
         root.addLayout(diag_bar)
 
@@ -506,6 +527,48 @@ class App(QtWidgets.QMainWindow):
         video_bar.addStretch(1)
         root.addLayout(video_bar)
 
+        tone_bar = QtWidgets.QHBoxLayout()
+        tone_bar.addWidget(QtWidgets.QLabel("Тени:"))
+        self.shadows = QtWidgets.QSlider(HORIZONTAL)
+        self.shadows.setRange(0, 100)
+        self.shadows.setValue(0)
+        self.shadows.setFixedWidth(180)
+        self.shadows.setToolTip("Подъём теней/средних тонов, света не трогаем")
+        self.shadows.valueChanged.connect(self._tone_changed)
+        tone_bar.addWidget(self.shadows)
+        self.shadows_lbl = QtWidgets.QLabel("0")
+        self.shadows_lbl.setFixedWidth(28)
+        tone_bar.addWidget(self.shadows_lbl)
+
+        tone_bar.addSpacing(20)
+        tone_bar.addWidget(QtWidgets.QLabel("Яркость:"))
+        self.brightness = QtWidgets.QSlider(HORIZONTAL)
+        self.brightness.setRange(50, 200)      # 0.5 .. 2.0
+        self.brightness.setValue(100)
+        self.brightness.setFixedWidth(180)
+        self.brightness.setToolTip("Общая яркость изображения")
+        self.brightness.valueChanged.connect(self._tone_changed)
+        tone_bar.addWidget(self.brightness)
+        self.brightness_lbl = QtWidgets.QLabel("1.00")
+        self.brightness_lbl.setFixedWidth(36)
+        tone_bar.addWidget(self.brightness_lbl)
+
+        tone_bar.addSpacing(20)
+        tone_bar.addWidget(QtWidgets.QLabel("Цвет:"))
+        self.saturation = QtWidgets.QSlider(HORIZONTAL)
+        self.saturation.setRange(0, 200)       # 0.0 .. 2.0
+        self.saturation.setValue(100)
+        self.saturation.setFixedWidth(160)
+        self.saturation.setToolTip("Насыщенность цвета (1.0 = без изменений)")
+        self.saturation.valueChanged.connect(self._tone_changed)
+        tone_bar.addWidget(self.saturation)
+        self.saturation_lbl = QtWidgets.QLabel("1.00")
+        self.saturation_lbl.setFixedWidth(36)
+        tone_bar.addWidget(self.saturation_lbl)
+
+        tone_bar.addStretch(1)
+        root.addLayout(tone_bar)
+
         self.view = ImageView()
         root.addWidget(self.view, 1)
 
@@ -515,6 +578,43 @@ class App(QtWidgets.QMainWindow):
 
     def _gain(self):
         return self.gain.value() / 10.0
+
+    # ---------------- Тон (тени / яркость) ----------------
+    def _tone_active(self):
+        return (self.shadows.value() > 0 or
+                self.brightness.value() != 100 or
+                self.saturation.value() != 100)
+
+    def _apply_tone(self, rgb):
+        if not self._tone_active():
+            return rgb
+        a = rgb.astype(np.float32) / 255.0
+        s = self.shadows.value() / 100.0
+        if s > 0.0:
+            y = 0.299 * a[..., 0] + 0.587 * a[..., 1] + 0.114 * a[..., 2]
+            gamma = 1.0 - 0.55 * s          # 1.0 .. 0.45
+            y2 = np.power(np.maximum(y, 1e-4), gamma)
+            # Света оставляем как есть, плавно уходим от гаммы выше 0.55
+            t = np.clip((y - 0.55) / 0.35, 0.0, 1.0)
+            y2 = y2 * (1.0 - t) + y * t
+            a = a * (y2 / np.maximum(y, 1e-4))[..., None]
+
+        sat = self.saturation.value() / 100.0
+        if sat != 1.0:
+            y = 0.299 * a[..., 0] + 0.587 * a[..., 1] + 0.114 * a[..., 2]
+            a = y[..., None] + (a - y[..., None]) * sat
+
+        a = a * (self.brightness.value() / 100.0)
+        return np.clip(a * 255.0, 0.0, 255.0).astype(np.uint8)
+
+    def _tone_changed(self, _value=None):
+        self.shadows_lbl.setText(str(self.shadows.value()))
+        self.brightness_lbl.setText(f"{self.brightness.value() / 100.0:.2f}")
+        self.saturation_lbl.setText(f"{self.saturation.value() / 100.0:.2f}")
+        if self.hdr_cb.isChecked():
+            return  # HDR обновится на следующем объединённом кадре
+        if self.frame is not None:
+            self._render()
 
     # ---------------- Экспозиция ----------------
     def _flicker_step(self):
@@ -557,13 +657,128 @@ class App(QtWidgets.QMainWindow):
         if self.reader is not None:
             self.reader.send(f"E{us}\n".encode("ascii"))
 
+    def _send_exposure_gain(self, us, mdb):
+        us = self._snap_exposure(us)
+        if self.reader is not None:
+            self.reader.send(f"X{us},{mdb}\n".encode("ascii"))
+
     def _flicker_changed(self, _index):
         self._ae_luma = None
         self._ae_hi = None
         self._ae_last = 0.0
+        self._ae_hold = AE_SETTLE_FRAMES
+        self._awb_hold = AWB_SETTLE_FRAMES
         value = self._snap_exposure(self.exp_spin.value())
         self._set_exposure_value(value)
         self._send_exposure(value)
+        if self.hdr_cb.isChecked():
+            self._hdr_compute_exposures()
+            self._hdr_restart()
+
+    # ---------------- Софт-HDR ----------------
+    def _hdr_compute_exposures(self):
+        step = self._flicker_step() or 10000
+        cur = self._snap_exposure(self.exp_spin.value())
+        long_steps = max(2, int(round(cur / step)))
+        while long_steps * step > EXP_MAX_US:
+            long_steps -= 1
+        long_steps = max(2, long_steps)
+        short_steps = max(1, long_steps // 2)
+        self._hdr_long_us = long_steps * step
+        self._hdr_short_us = short_steps * step
+
+    def _hdr_restart(self):
+        self._hdr_phase = "long"
+        self._hdr_count = HDR_SETTLE_FRAMES
+        self._hdr_long_img = None
+        self._hdr_last_qimage = None
+        if self.hdr_cb.isChecked():
+            self._set_exposure_value(self._hdr_long_us)
+            self._send_exposure(self._hdr_long_us)
+
+    def _toggle_hdr(self, enabled):
+        if enabled:
+            self.ae_auto.setChecked(False)
+            self.awb_auto.setChecked(False)
+            self.ae_auto.setEnabled(False)
+            self.awb_auto.setEnabled(False)
+            for w in (self.exp_slider, self.exp_spin,
+                      self.ag_slider, self.ag_spin):
+                w.setEnabled(False)
+            self._hdr_compute_exposures()
+            self._hdr_restart()
+            self._send_gain(self._ag_code() * 300)
+        else:
+            self.ae_auto.setEnabled(True)
+            self.awb_auto.setEnabled(True)
+            for w in (self.exp_slider, self.exp_spin,
+                      self.ag_slider, self.ag_spin):
+                w.setEnabled(True)
+            self._hdr_long_img = None
+            self._hdr_last_qimage = None
+            self._hdr_phase = "long"
+            self._hdr_count = 0
+            if self._hdr_long_us:
+                self._set_exposure_value(self._hdr_long_us)
+                self._send_exposure(self._hdr_long_us)
+
+    @staticmethod
+    def _np_to_qimage(rgb, w, h):
+        return QtGui.QImage(rgb.tobytes(), w, h, 3 * w, RGB888).copy()
+
+    def _hdr_combine(self, long_rgb, short_rgb):
+        a = long_rgb.astype(np.float32) / 255.0
+        b = short_rgb.astype(np.float32) / 255.0
+        la = 0.299 * a[..., 0] + 0.587 * a[..., 1] + 0.114 * a[..., 2]
+        lb = 0.299 * b[..., 0] + 0.587 * b[..., 1] + 0.114 * b[..., 2]
+
+        # Подгоняем яркость короткой экспозиции под длинную по непустым областям
+        overlap = (la > 0.08) & (la < 0.70) & (lb > 0.05)
+        if int(overlap.sum()) > 100:
+            scale = float(np.median(la[overlap]) /
+                          max(float(np.median(lb[overlap])), 1e-3))
+        else:
+            scale = (self._hdr_long_us / max(self._hdr_short_us, 1)) ** 0.7
+        scale = max(1.0, min(4.0, scale))
+
+        b = np.clip(b * scale, 0.0, 1.0)
+        # В светах берём короткую экспозицию, в тенях — длинную
+        wmask = np.clip((la - 0.72) / 0.20, 0.0, 1.0)
+        out = a * (1.0 - wmask[..., None]) + b * wmask[..., None]
+        return np.clip(out * 255.0, 0.0, 255.0).astype(np.uint8)
+
+    def _hdr_on_frame(self, rgb, w, h):
+        if rgb is None:
+            return
+        if self._hdr_last_qimage is not None:
+            self.qimage = self._hdr_last_qimage
+        else:
+            self.qimage = self._np_to_qimage(self._apply_tone(rgb), w, h)
+
+        if self._hdr_phase == "long":
+            if self._hdr_count > 0:
+                self._hdr_count -= 1
+            else:
+                self._hdr_long_img = rgb.copy()
+                self._hdr_phase = "short"
+                self._hdr_count = HDR_SETTLE_FRAMES
+                self._set_exposure_value(self._hdr_short_us)
+                self._send_exposure(self._hdr_short_us)
+        else:
+            if self._hdr_count > 0:
+                self._hdr_count -= 1
+            else:
+                if (self._hdr_long_img is not None and
+                        rgb.shape == self._hdr_long_img.shape):
+                    combined = self._hdr_combine(self._hdr_long_img, rgb)
+                    self._hdr_last_qimage = self._np_to_qimage(
+                        self._apply_tone(combined), w, h)
+                    self.qimage = self._hdr_last_qimage
+                self._hdr_long_img = None
+                self._hdr_phase = "long"
+                self._hdr_count = HDR_SETTLE_FRAMES
+                self._set_exposure_value(self._hdr_long_us)
+                self._send_exposure(self._hdr_long_us)
 
     # ---------------- Режим сенсора ----------------
     def _send_sensor_mode(self):
@@ -576,9 +791,13 @@ class App(QtWidgets.QMainWindow):
         self._ae_luma = None
         self._ae_hi = None
         self._ae_last = 0.0
+        self._ae_hold = AE_SETTLE_FRAMES
         self._awb_last = 0.0
+        self._awb_hold = AWB_SETTLE_FRAMES
         self._update_out_res_availability()
         self._send_sensor_mode()
+        if self.hdr_cb.isChecked():
+            self._hdr_restart()
 
     def _update_out_res_availability(self):
         binning = int(self.sensor_mode_cb.currentData() or 0) == 1
@@ -602,8 +821,12 @@ class App(QtWidgets.QMainWindow):
         self._ae_luma = None
         self._ae_hi = None
         self._ae_last = 0.0
+        self._ae_hold = AE_SETTLE_FRAMES
         self._awb_last = 0.0
+        self._awb_hold = AWB_SETTLE_FRAMES
         self._send_output_res()
+        if self.hdr_cb.isChecked():
+            self._hdr_restart()
 
     def _send_bit_depth(self):
         if self.reader is not None:
@@ -614,7 +837,10 @@ class App(QtWidgets.QMainWindow):
         self._ae_luma = None
         self._ae_hi = None
         self._ae_last = 0.0
+        self._ae_hold = AE_SETTLE_FRAMES
         self._send_bit_depth()
+        if self.hdr_cb.isChecked():
+            self._hdr_restart()
 
     # ---------------- Усиление ----------------
     def _ag_code(self):
@@ -718,12 +944,14 @@ class App(QtWidgets.QMainWindow):
         self._ae_luma = None
         self._ae_hi = None
         self._ae_last = 0.0
+        self._ae_hold = AE_SETTLE_FRAMES
 
     def _toggle_awb(self, enabled):
         for w in (self.wb_r_slider, self.wb_r_spin,
                   self.wb_b_slider, self.wb_b_spin):
             w.setEnabled(not enabled)
         self._awb_last = 0.0
+        self._awb_hold = AWB_SETTLE_FRAMES
 
     def _process_auto(self, rgb, display_gain=1.0):
         if not self._auto_active():
@@ -732,6 +960,11 @@ class App(QtWidgets.QMainWindow):
         now = time.time()
         ae = self.ae_auto.isChecked()
         awb = self.awb_auto.isChecked()
+
+        if self._ae_hold > 0:
+            self._ae_hold -= 1
+        if self._awb_hold > 0:
+            self._awb_hold -= 1
 
         # Уменьшаем выборку в 4 раза — для статистики этого достаточно
         small = rgb[::2, ::2].astype(np.float32)
@@ -743,7 +976,7 @@ class App(QtWidgets.QMainWindow):
         gain = max(float(display_gain), 1e-3)
         lum_stat = lum / gain
 
-        if ae and now - self._ae_last >= AE_INTERVAL:
+        if ae and self._ae_hold == 0 and now - self._ae_last >= AE_INTERVAL:
             mean = float(lum_stat.mean())
             p_hi = float(np.percentile(lum_stat, AE_HIGHLIGHT_PCT))
             self._ae_luma = (mean if self._ae_luma is None else
@@ -755,7 +988,7 @@ class App(QtWidgets.QMainWindow):
             self._ae_last = now
             self._auto_exposure_step(self._ae_luma, self._ae_hi)
 
-        if awb and now - self._awb_last >= AWB_INTERVAL:
+        if awb and self._awb_hold == 0 and now - self._awb_last >= AWB_INTERVAL:
             mask = (lum_stat > AWB_MIN_LUMA) & (lum_stat < AWB_MAX_LUMA)
             if int(mask.sum()) >= 50:
                 mr = float(r[mask].mean())
@@ -796,14 +1029,19 @@ class App(QtWidgets.QMainWindow):
         new_code = code
         if abs(rest - 1.0) > 0.02:
             delta = int(round(20.0 * math.log10(rest) / AG_STEP_DB))
-            delta = max(-10, min(10, delta))
+            delta = max(-8, min(8, delta))
             new_code = max(AG_MIN_CODE, min(AG_MAX_CODE, code + delta))
 
         if new_exp != exp or new_code != code:
             self._set_exposure_ui(new_exp)
             self._set_gain_ui(new_code)
+            # E/G, а не X: работает и со старой прошивкой, где X ещё нет.
             self._send_exposure(new_exp)
             self._send_gain(new_code * 300)
+            # Даём пайплайну (сенсор -> DCMIPP -> JPEG -> USB) устояться
+            self._ae_hold = AE_SETTLE_FRAMES
+            self._ae_luma = None
+            self._ae_hi = None
 
     def _auto_wb_step(self, mr, mg, mb):
         if mr < 1.0 or mg < 1.0 or mb < 1.0:
@@ -823,6 +1061,7 @@ class App(QtWidgets.QMainWindow):
         if new_r != r or new_b != b:
             self._set_wb_ui(new_r, new_b)
             self._send_wb()
+            self._awb_hold = AWB_SETTLE_FRAMES
 
     # ---------------- Порты ----------------
     def _refresh_ports(self):
@@ -880,6 +1119,11 @@ class App(QtWidgets.QMainWindow):
         self._send_sensor_mode()
         self._send_output_res()
         self._send_bit_depth()
+        self._last_fid = None
+        self._ae_luma = None
+        self._ae_hi = None
+        self._ae_hold = AE_SETTLE_FRAMES
+        self._awb_hold = AWB_SETTLE_FRAMES
 
     def _disconnect(self):
         if self.reader is not None:
@@ -892,6 +1136,9 @@ class App(QtWidgets.QMainWindow):
         self.btn_refresh.setEnabled(True)
         self.btn_conn.setEnabled(self.port_cb.count() > 0)
         self.status.setText("Не подключено")
+        self._last_fid = None
+        self._ae_hold = 0
+        self._awb_hold = 0
 
     def _on_error(self, message):
         if self.reader is not None:
@@ -901,6 +1148,16 @@ class App(QtWidgets.QMainWindow):
     # ---------------- Кадры ----------------
     def _on_frame(self, frame):
         self.frame = frame
+        fid = frame[1]
+        if self._last_fid is not None and fid != self._last_fid + 1:
+            # Кадры потерялись — старые измерения больше не актуальны
+            self._ae_luma = None
+            self._ae_hi = None
+            self._ae_last = 0.0
+            self._ae_hold = AE_SETTLE_FRAMES
+            self._awb_last = 0.0
+            self._awb_hold = AWB_SETTLE_FRAMES
+        self._last_fid = fid
         self._fps_n += 1
         now = time.time()
         if now - self._fps_t >= 1.0:
@@ -917,17 +1174,29 @@ class App(QtWidgets.QMainWindow):
         display_gain = 1.0
         clip = self.clip_warn.isChecked()
         clip_pct = 0.0
+        hdr = self.hdr_cb.isChecked()
         try:
             if magic == b"JPG1":
                 img = Image.open(io.BytesIO(data)).convert("RGB")
-                arr = np.asarray(img) if (clip or self._auto_active()) else None
-                if clip:
-                    disp = np.array(arr, copy=True)
-                    lum = (0.299 * disp[..., 0] + 0.587 * disp[..., 1] +
-                           0.114 * disp[..., 2])
-                    mask = lum >= 250.0
-                    clip_pct = 100.0 * float(mask.mean())
-                    disp[mask] = (255, 0, 255)
+                if hdr:
+                    self._hdr_on_frame(np.asarray(img), w, h)
+                    self.view.set_image(self.qimage)
+                    self.status.setText(
+                        f"кадр {fid}   {w}x{h}   {self.fps:.1f} fps   "
+                        f"HDR {self._hdr_long_us // 1000}/"
+                        f"{self._hdr_short_us // 1000} мс")
+                    return
+                tone = self._tone_active()
+                arr = np.asarray(img) if (clip or self._auto_active() or tone) else None
+                if clip or tone:
+                    raw = np.array(arr, copy=True)
+                    disp = self._apply_tone(raw) if tone else raw
+                    if clip:
+                        lum = (0.299 * raw[..., 0] + 0.587 * raw[..., 1] +
+                               0.114 * raw[..., 2])
+                        mask = lum >= 250.0
+                        clip_pct = 100.0 * float(mask.mean())
+                        disp[mask] = (255, 0, 255)
                     hh, ww, _ = disp.shape
                     self.qimage = QtGui.QImage(disp.data, ww, hh, 3 * ww, RGB888).copy()
                 else:
@@ -938,13 +1207,23 @@ class App(QtWidgets.QMainWindow):
             else:
                 display_gain = self._gain()
                 rgb, mn, mx = rgb565_to_rgb(data, w, h, display_gain)
-                if clip:
-                    disp = rgb.copy()
-                    lum = (0.299 * disp[..., 0] + 0.587 * disp[..., 1] +
-                           0.114 * disp[..., 2])
-                    mask = lum >= 250.0
-                    clip_pct = 100.0 * float(mask.mean())
-                    disp[mask] = (255, 0, 255)
+                if hdr:
+                    self._hdr_on_frame(rgb, w, h)
+                    self.view.set_image(self.qimage)
+                    self.status.setText(
+                        f"кадр {fid}   {w}x{h}   {self.fps:.1f} fps   "
+                        f"HDR {self._hdr_long_us // 1000}/"
+                        f"{self._hdr_short_us // 1000} мс")
+                    return
+                tone = self._tone_active()
+                if clip or tone:
+                    disp = self._apply_tone(rgb) if tone else rgb.copy()
+                    if clip:
+                        lum = (0.299 * rgb[..., 0] + 0.587 * rgb[..., 1] +
+                               0.114 * rgb[..., 2])
+                        mask = lum >= 250.0
+                        clip_pct = 100.0 * float(mask.mean())
+                        disp[mask] = (255, 0, 255)
                     hh, ww, _ = disp.shape
                     self.qimage = QtGui.QImage(disp.data, ww, hh, 3 * ww, RGB888).copy()
                 else:
@@ -967,7 +1246,8 @@ class App(QtWidgets.QMainWindow):
 
     def _gain_changed(self, _value):
         self.gain_lbl.setText(f"{self._gain():.1f}")
-        if self.frame is not None and self.frame[0] == b"FRM1":
+        if (self.frame is not None and self.frame[0] == b"FRM1"
+                and not self.hdr_cb.isChecked()):
             self._render()
 
     # ---------------- Сохранение ----------------
