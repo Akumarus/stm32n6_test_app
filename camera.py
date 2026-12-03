@@ -17,6 +17,7 @@ pip install pyserial numpy pillow PySide6
 (также работает с PyQt6/PyQt5, если PySide6 не установлен)
 """
 import io
+import math
 import struct
 import threading
 import time
@@ -65,7 +66,7 @@ HDR = struct.Struct("<4sHHII")
 # Экспозиция IMX335, мкс (ограничение сверху — VMAX при 30 fps)
 EXP_MIN_US = 10
 EXP_MAX_US = 33000
-EXP_DEFAULT_US = 33000
+EXP_DEFAULT_US = 30000
 
 # Аналоговое усиление IMX335: код 0..100, шаг 0.3 дБ (0..30 дБ)
 AG_MIN_CODE = 0
@@ -79,6 +80,22 @@ WB_MAX_MILLI = 4000
 WB_DEFAULT_R_MILLI = 1500
 WB_DEFAULT_G_MILLI = 1000
 WB_DEFAULT_B_MILLI = 1800
+
+# Авто-экспозиция (по средней яркости кадра)
+AE_TARGET = 108          # целевая средняя яркость Y, 0..255
+AE_DEADBAND = 8          # не трогаем, если яркость в пределах ±8
+AE_INTERVAL = 0.25       # секунд между шагами
+AE_EMA_ALPHA = 0.35      # сглаживание измерений
+AE_MAX_STEP = 1.6        # максимальное изменение яркости за шаг (x)
+AE_HIGHLIGHT_PCT = 99.9  # перцентиль для контроля пересвета
+AE_HIGHLIGHT_MAX = 250   # держим яркие пиксели ниже этого уровня
+AE_MIN_MEAN = 90         # не даём защите от пересвета увести кадр темнее
+
+# Авто-баланс белого (gray-world)
+AWB_INTERVAL = 0.4       # секунд между шагами
+AWB_ALPHA = 0.4          # доля коррекции за шаг
+AWB_MIN_LUMA = 20        # игнорируем слишком тёмные пиксели
+AWB_MAX_LUMA = 235       # и пересвеченные
 
 
 # --------------------------------------------------------------------------
@@ -268,6 +285,10 @@ class App(QtWidgets.QMainWindow):
         self.fps = 0.0
         self._fps_t = time.time()
         self._fps_n = 0
+        self._ae_last = 0.0
+        self._ae_luma = None
+        self._ae_hi = None
+        self._awb_last = 0.0
 
         self._build_ui()
         self._refresh_ports()
@@ -317,6 +338,10 @@ class App(QtWidgets.QMainWindow):
         root.addLayout(bar)
 
         exp_bar = QtWidgets.QHBoxLayout()
+        self.ae_auto = QtWidgets.QCheckBox("Авто")
+        self.ae_auto.setToolTip("Авто-экспозиция и усиление по средней яркости кадра")
+        self.ae_auto.toggled.connect(self._toggle_ae)
+        exp_bar.addWidget(self.ae_auto)
         exp_bar.addWidget(QtWidgets.QLabel("Экспозиция:"))
         self.exp_slider = QtWidgets.QSlider(HORIZONTAL)
         self.exp_slider.setRange(EXP_MIN_US, EXP_MAX_US)
@@ -360,6 +385,10 @@ class App(QtWidgets.QMainWindow):
         root.addLayout(exp_bar)
 
         wb_bar = QtWidgets.QHBoxLayout()
+        self.awb_auto = QtWidgets.QCheckBox("Авто")
+        self.awb_auto.setToolTip("Авто-баланс белого (gray-world)")
+        self.awb_auto.toggled.connect(self._toggle_awb)
+        wb_bar.addWidget(self.awb_auto)
         wb_bar.addWidget(QtWidgets.QLabel("Баланс белого:"))
 
         wb_bar.addWidget(QtWidgets.QLabel("R"))
@@ -406,6 +435,40 @@ class App(QtWidgets.QMainWindow):
         wb_bar.addStretch(1)
         root.addLayout(wb_bar)
 
+        diag_bar = QtWidgets.QHBoxLayout()
+        self.clip_warn = QtWidgets.QCheckBox("Показывать пересвет")
+        self.clip_warn.setToolTip(
+            "Красит пиксели с яркостью ≥ 250 в малиновый — видно, что реально пересвечено")
+        diag_bar.addWidget(self.clip_warn)
+
+        diag_bar.addSpacing(16)
+        diag_bar.addWidget(QtWidgets.QLabel("EV (авто):"))
+        self.ae_ev = QtWidgets.QDoubleSpinBox()
+        self.ae_ev.setRange(-3.0, 3.0)
+        self.ae_ev.setDecimals(1)
+        self.ae_ev.setSingleStep(0.5)
+        self.ae_ev.setValue(0.0)
+        self.ae_ev.setSuffix(" EV")
+        self.ae_ev.setFixedWidth(90)
+        self.ae_ev.setToolTip("Смещение целевой яркости авто-экспозиции")
+        diag_bar.addWidget(self.ae_ev)
+
+        diag_bar.addSpacing(16)
+        diag_bar.addWidget(QtWidgets.QLabel("Антифликер:"))
+        self.flicker_cb = QtWidgets.QComboBox()
+        self.flicker_cb.addItem("Выкл", 0)
+        self.flicker_cb.addItem("50 Гц", 10000)
+        self.flicker_cb.addItem("60 Гц", 8333)
+        self.flicker_cb.setCurrentIndex(1)   # 50 Гц
+        self.flicker_cb.setFixedWidth(90)
+        self.flicker_cb.setToolTip(
+            "Экспозиция кратна полупериоду сети — убирает бегущие полосы")
+        self.flicker_cb.currentIndexChanged.connect(self._flicker_changed)
+        diag_bar.addWidget(self.flicker_cb)
+
+        diag_bar.addStretch(1)
+        root.addLayout(diag_bar)
+
         self.view = ImageView()
         root.addWidget(self.view, 1)
 
@@ -417,21 +480,53 @@ class App(QtWidgets.QMainWindow):
         return self.gain.value() / 10.0
 
     # ---------------- Экспозиция ----------------
-    def _exp_slider_changed(self, value):
+    def _flicker_step(self):
+        return int(self.flicker_cb.currentData() or 0)
+
+    def _snap_exposure(self, us):
+        us = int(us)
+        step = self._flicker_step()
+        if step <= 0:
+            return max(EXP_MIN_US, min(EXP_MAX_US, us))
+        k = max(0, int(round(us / step)))
+        while k * step > EXP_MAX_US:
+            k -= 1
+        if k <= 0:
+            return step
+        return k * step
+
+    def _set_exposure_value(self, value):
+        self.exp_slider.blockSignals(True)
         self.exp_spin.blockSignals(True)
+        self.exp_slider.setValue(value)
         self.exp_spin.setValue(value)
+        self.exp_slider.blockSignals(False)
         self.exp_spin.blockSignals(False)
+
+    def _exp_slider_changed(self, value):
+        value = self._snap_exposure(value)
+        if value != self.exp_slider.value():
+            self._set_exposure_value(value)
         self._send_exposure(value)
 
     def _exp_spin_changed(self, value):
-        self.exp_slider.blockSignals(True)
-        self.exp_slider.setValue(value)
-        self.exp_slider.blockSignals(False)
+        value = self._snap_exposure(value)
+        if value != self.exp_spin.value():
+            self._set_exposure_value(value)
         self._send_exposure(value)
 
     def _send_exposure(self, us):
+        us = self._snap_exposure(us)
         if self.reader is not None:
             self.reader.send(f"E{us}\n".encode("ascii"))
+
+    def _flicker_changed(self, _index):
+        self._ae_luma = None
+        self._ae_hi = None
+        self._ae_last = 0.0
+        value = self._snap_exposure(self.exp_spin.value())
+        self._set_exposure_value(value)
+        self._send_exposure(value)
 
     # ---------------- Усиление ----------------
     def _ag_code(self):
@@ -494,6 +589,153 @@ class App(QtWidgets.QMainWindow):
             b = self.wb_b_slider.value()
             self.reader.send(f"W{r},{WB_DEFAULT_G_MILLI},{b}\n".encode("ascii"))
 
+    # ---------------- Авто-экспозиция / авто-WB ----------------
+    def _auto_active(self):
+        return self.ae_auto.isChecked() or self.awb_auto.isChecked()
+
+    def _set_exposure_ui(self, us):
+        us = max(EXP_MIN_US, min(EXP_MAX_US, int(us)))
+        self.exp_slider.blockSignals(True)
+        self.exp_spin.blockSignals(True)
+        self.exp_slider.setValue(us)
+        self.exp_spin.setValue(us)
+        self.exp_slider.blockSignals(False)
+        self.exp_spin.blockSignals(False)
+
+    def _set_gain_ui(self, code):
+        code = max(AG_MIN_CODE, min(AG_MAX_CODE, int(code)))
+        self.ag_slider.blockSignals(True)
+        self.ag_spin.blockSignals(True)
+        self.ag_slider.setValue(code)
+        self.ag_spin.setValue(code * AG_STEP_DB)
+        self.ag_slider.blockSignals(False)
+        self.ag_spin.blockSignals(False)
+
+    def _set_wb_ui(self, r_milli, b_milli):
+        r_milli = max(WB_MIN_MILLI, min(WB_MAX_MILLI, int(r_milli)))
+        b_milli = max(WB_MIN_MILLI, min(WB_MAX_MILLI, int(b_milli)))
+        widgets = (self.wb_r_slider, self.wb_r_spin, self.wb_b_slider, self.wb_b_spin)
+        for w in widgets:
+            w.blockSignals(True)
+        self.wb_r_slider.setValue(r_milli)
+        self.wb_r_spin.setValue(r_milli / 1000.0)
+        self.wb_b_slider.setValue(b_milli)
+        self.wb_b_spin.setValue(b_milli / 1000.0)
+        for w in widgets:
+            w.blockSignals(False)
+
+    def _toggle_ae(self, enabled):
+        for w in (self.exp_slider, self.exp_spin, self.ag_slider, self.ag_spin):
+            w.setEnabled(not enabled)
+        self._ae_luma = None
+        self._ae_hi = None
+        self._ae_last = 0.0
+
+    def _toggle_awb(self, enabled):
+        for w in (self.wb_r_slider, self.wb_r_spin,
+                  self.wb_b_slider, self.wb_b_spin):
+            w.setEnabled(not enabled)
+        self._awb_last = 0.0
+
+    def _process_auto(self, rgb, display_gain=1.0):
+        if not self._auto_active():
+            return
+
+        now = time.time()
+        ae = self.ae_auto.isChecked()
+        awb = self.awb_auto.isChecked()
+
+        # Уменьшаем выборку в 4 раза — для статистики этого достаточно
+        small = rgb[::2, ::2].astype(np.float32)
+        r = small[..., 0]
+        g = small[..., 1]
+        b = small[..., 2]
+        lum = 0.299 * r + 0.587 * g + 0.114 * b
+
+        gain = max(float(display_gain), 1e-3)
+        lum_stat = lum / gain
+
+        if ae and now - self._ae_last >= AE_INTERVAL:
+            mean = float(lum_stat.mean())
+            p_hi = float(np.percentile(lum_stat, AE_HIGHLIGHT_PCT))
+            self._ae_luma = (mean if self._ae_luma is None else
+                             (1.0 - AE_EMA_ALPHA) * self._ae_luma +
+                             AE_EMA_ALPHA * mean)
+            self._ae_hi = (p_hi if self._ae_hi is None else
+                           (1.0 - AE_EMA_ALPHA) * self._ae_hi +
+                           AE_EMA_ALPHA * p_hi)
+            self._ae_last = now
+            self._auto_exposure_step(self._ae_luma, self._ae_hi)
+
+        if awb and now - self._awb_last >= AWB_INTERVAL:
+            mask = (lum_stat > AWB_MIN_LUMA) & (lum_stat < AWB_MAX_LUMA)
+            if int(mask.sum()) >= 50:
+                mr = float(r[mask].mean())
+                mg = float(g[mask].mean())
+                mb = float(b[mask].mean())
+                self._awb_last = now
+                self._auto_wb_step(mr, mg, mb)
+
+    def _auto_exposure_step(self, mean, p_hi):
+        ev = float(self.ae_ev.value())
+        target = max(20.0, min(230.0, AE_TARGET * (2.0 ** ev)))
+        min_mean = max(30.0, min(200.0, AE_MIN_MEAN * (2.0 ** ev)))
+
+        ratio = 1.0
+        if abs(mean - target) > AE_DEADBAND:
+            ratio = target / max(mean, 1.0)
+
+        # Защита от пересвета: прижимаем яркие пиксели, но не в ущерб всей сцене
+        if p_hi > AE_HIGHLIGHT_MAX:
+            hi_ratio = AE_HIGHLIGHT_MAX / p_hi
+            floor_ratio = min_mean / max(mean, 1.0)
+            hi_ratio = max(hi_ratio, floor_ratio)
+            ratio = min(ratio, hi_ratio)
+
+        ratio = max(1.0 / AE_MAX_STEP, min(AE_MAX_STEP, ratio))
+        if abs(ratio - 1.0) < 0.01:
+            return
+
+        exp = int(self.exp_spin.value())
+        code = self._ag_code()
+
+        # Сначала двигаем экспозицию, остаток добираем усилением.
+        # Экспозиция при антифликере кратна полупериоду сети.
+        new_exp = self._snap_exposure(int(round(exp * ratio)))
+        achieved = new_exp / max(exp, 1)
+        rest = ratio / achieved
+
+        new_code = code
+        if abs(rest - 1.0) > 0.02:
+            delta = int(round(20.0 * math.log10(rest) / AG_STEP_DB))
+            delta = max(-10, min(10, delta))
+            new_code = max(AG_MIN_CODE, min(AG_MAX_CODE, code + delta))
+
+        if new_exp != exp or new_code != code:
+            self._set_exposure_ui(new_exp)
+            self._set_gain_ui(new_code)
+            self._send_exposure(new_exp)
+            self._send_gain(new_code * 300)
+
+    def _auto_wb_step(self, mr, mg, mb):
+        if mr < 1.0 or mg < 1.0 or mb < 1.0:
+            return
+
+        r = self.wb_r_slider.value()
+        b = self.wb_b_slider.value()
+
+        # Тянем средние R и B к среднему G (gray-world), с ограничением шага
+        ratio_r = max(0.5, min(2.0, mg / mr))
+        ratio_b = max(0.5, min(2.0, mg / mb))
+        new_r = int(round(r * ratio_r ** AWB_ALPHA))
+        new_b = int(round(b * ratio_b ** AWB_ALPHA))
+        new_r = max(WB_MIN_MILLI, min(WB_MAX_MILLI, new_r))
+        new_b = max(WB_MIN_MILLI, min(WB_MAX_MILLI, new_b))
+
+        if new_r != r or new_b != b:
+            self._set_wb_ui(new_r, new_b)
+            self._send_wb()
+
     # ---------------- Порты ----------------
     def _refresh_ports(self):
         ports = list_ports()
@@ -542,7 +784,9 @@ class App(QtWidgets.QMainWindow):
 
     def _on_reader_opened(self):
         # Порт открыт — применяем текущие значения из UI
-        self._send_exposure(self.exp_spin.value())
+        value = self._snap_exposure(self.exp_spin.value())
+        self._set_exposure_value(value)
+        self._send_exposure(value)
         self._send_gain(self._ag_code() * 300)
         self._send_wb()
 
@@ -578,19 +822,55 @@ class App(QtWidgets.QMainWindow):
         if self.frame is None:
             return
         magic, fid, w, h, data = self.frame
+        stats_rgb = None
+        display_gain = 1.0
+        clip = self.clip_warn.isChecked()
+        clip_pct = 0.0
         try:
             if magic == b"JPG1":
-                self.qimage = pil_to_qimage(Image.open(io.BytesIO(data)))
+                img = Image.open(io.BytesIO(data)).convert("RGB")
+                arr = np.asarray(img) if (clip or self._auto_active()) else None
+                if clip:
+                    disp = np.array(arr, copy=True)
+                    lum = (0.299 * disp[..., 0] + 0.587 * disp[..., 1] +
+                           0.114 * disp[..., 2])
+                    mask = lum >= 250.0
+                    clip_pct = 100.0 * float(mask.mean())
+                    disp[mask] = (255, 0, 255)
+                    hh, ww, _ = disp.shape
+                    self.qimage = QtGui.QImage(disp.data, ww, hh, 3 * ww, RGB888).copy()
+                else:
+                    self.qimage = pil_to_qimage(img)
+                if self._auto_active():
+                    stats_rgb = arr
                 extra = f"JPEG {len(data) // 1024} KB"
             else:
-                rgb, mn, mx = rgb565_to_rgb(data, w, h, self._gain())
-                hh, ww, _ = rgb.shape
-                self.qimage = QtGui.QImage(rgb.tobytes(), ww, hh, 3 * ww, RGB888).copy()
+                display_gain = self._gain()
+                rgb, mn, mx = rgb565_to_rgb(data, w, h, display_gain)
+                if clip:
+                    disp = rgb.copy()
+                    lum = (0.299 * disp[..., 0] + 0.587 * disp[..., 1] +
+                           0.114 * disp[..., 2])
+                    mask = lum >= 250.0
+                    clip_pct = 100.0 * float(mask.mean())
+                    disp[mask] = (255, 0, 255)
+                    hh, ww, _ = disp.shape
+                    self.qimage = QtGui.QImage(disp.data, ww, hh, 3 * ww, RGB888).copy()
+                else:
+                    hh, ww, _ = rgb.shape
+                    self.qimage = QtGui.QImage(rgb.tobytes(), ww, hh, 3 * ww, RGB888).copy()
+                if self._auto_active():
+                    stats_rgb = rgb
                 extra = f"RGB565 min {mn} max {mx}"
         except Exception as e:
             self.status.setText(f"Ошибка декодирования кадра {fid}: {e}")
             return
 
+        if stats_rgb is not None:
+            self._process_auto(stats_rgb, display_gain)
+
+        if clip:
+            extra += f"   пересвет {clip_pct:.1f}%"
         self.view.set_image(self.qimage)
         self.status.setText(f"кадр {fid}   {w}x{h}   {self.fps:.1f} fps   {extra}")
 

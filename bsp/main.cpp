@@ -83,14 +83,14 @@ extern "C" int main(void)
     static Sccb<I2c1> sccb;
     static Imx335 imx335(sccb);
     imx335.Init();
-    imx335.SetExposure(33000);
+    imx335.SetExposure(30000);
     imx335.SetStream(true);
 
     Csi::StartCapture(Planes());
 
     static Jpeg jpeg;
     static uint8_t jpeg_out[100 * 1024] __attribute__((aligned(32)));
-    if (!jpeg.Init(FRAME_W, FRAME_H, 60))
+    if (!jpeg.Init(FRAME_W, FRAME_H, 82))
         Error_Handler();
 
     SystemIsolation_Config();

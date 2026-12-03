@@ -2,13 +2,19 @@
 
 bool Imx335::Init()
 {
-    bool res;
-    uint16_t count1 = sizeof(imx335::Res2592x1944) / sizeof(imx335::Res2592x1944[0]);
-    uint16_t count2 = sizeof(imx335::Mode2Lane10bit) / sizeof(imx335::Mode2Lane10bit[0]);
-    res = WriteTable(imx335::Res2592x1944,
-                     sizeof(imx335::Res2592x1944) / sizeof(imx335::Res2592x1944[0]));
+    bool res = WriteTable(imx335::Res2592x1944,
+                          sizeof(imx335::Res2592x1944) / sizeof(imx335::Res2592x1944[0]));
     res = WriteTable(imx335::Mode2Lane10bit,
                      sizeof(imx335::Mode2Lane10bit) / sizeof(imx335::Mode2Lane10bit[0]));
+
+    /* VMAX = 4500 строк (0x1194) — фиксируем 30 fps.
+       Тогда 1H = 7.407 мкс, и экспозиция, кратная 10 мс, точно
+       соответствует целому числу строк (антифликер 50 Гц). */
+    static constexpr imx335::Reg Framerate30[] = {
+        {0x3030, 0x94}, {0x3031, 0x11}, {0x3032, 0x00},
+    };
+    res = WriteTable(Framerate30, sizeof(Framerate30) / sizeof(Framerate30[0]));
+
     // res = SetStream(true);
     HAL_Delay(20);
     return res;
@@ -29,7 +35,9 @@ bool Imx335::SetStream(bool on)
 
 bool Imx335::SetExposure(uint32_t us)
 {
-    constexpr float LineUs = 1000000.f / 4500 / 30;
+    // 1H = 1e6 / (4500 * 30) мкс. Считаем строки целочисленно,
+    // чтобы 10 мс давали ровно 1350 строк (важно для антифликера 50 Гц).
+    uint32_t lines = (uint32_t)(((uint64_t)us * 135u + 500u) / 1000u);
 
     // VMAX — little-endian: 0x3030 младший байт, 0x3032 старший
     uint8_t vb[3];
@@ -41,7 +49,6 @@ bool Imx335::SetExposure(uint32_t us)
         return false;
     uint32_t vmax = (uint32_t)vb[0] | ((uint32_t)vb[1] << 8) | ((uint32_t)vb[2] << 16);
 
-    uint32_t lines = (uint32_t)(us / LineUs);
     if (lines >= vmax)
         return false; // защита от underflow
     uint32_t shr = vmax - lines;

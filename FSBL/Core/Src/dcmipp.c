@@ -100,13 +100,14 @@ void MX_DCMIPP_Init(void)
   }
   /* USER CODE BEGIN DCMIPP_Init 2 */
 
-  /* Демозаика RAW Bayer -> RGB (если цвета перепутаны, поменяйте RawBayerType) */
+  /* Демозаика RAW Bayer -> RGB (если цвета перепутаны, поменяйте RawBayerType).
+     Ненулевые strength уменьшают цветные артефакты на контрастных краях. */
   DCMIPP_RawBayer2RGBConfTypeDef bay = {0};
   bay.RawBayerType  = DCMIPP_RAWBAYER_RGGB;
-  bay.VLineStrength = DCMIPP_RAWBAYER_ALGO_NONE;
-  bay.HLineStrength = DCMIPP_RAWBAYER_ALGO_NONE;
-  bay.PeakStrength  = DCMIPP_RAWBAYER_ALGO_NONE;
-  bay.EdgeStrength  = DCMIPP_RAWBAYER_ALGO_NONE;
+  bay.VLineStrength = DCMIPP_RAWBAYER_ALGO_STRENGTH_8;
+  bay.HLineStrength = DCMIPP_RAWBAYER_ALGO_STRENGTH_8;
+  bay.PeakStrength  = DCMIPP_RAWBAYER_ALGO_STRENGTH_4;
+  bay.EdgeStrength  = DCMIPP_RAWBAYER_ALGO_STRENGTH_16;
   if (HAL_DCMIPP_PIPE_SetISPRawBayer2RGBConfig(&hdcmipp, DCMIPP_PIPE1, &bay) != HAL_OK)
   {
     Error_Handler();
@@ -120,7 +121,7 @@ void MX_DCMIPP_Init(void)
   #define C(x) ((int16_t)((x) * K + ((x) < 0 ? -0.5f : 0.5f)))
   
   DCMIPP_ColorConversionConfTypeDef cc = {0};
-  cc.ClampOutputSamples = DISABLE;
+  cc.ClampOutputSamples = ENABLE;
   cc.OutputSamplesType  = DCMIPP_CLAMP_YUV;
 /* строка R -> Cr (V-плоскость) */
 cc.RR = C( 0.5f);    cc.RG = C(-0.4187f); cc.RB = C(-0.0813f); cc.RA = 128;
@@ -130,6 +131,12 @@ cc.GR = C( 0.299f);  cc.GG = C( 0.587f);  cc.GB = C( 0.114f);  cc.GA = 0;
 cc.BR = C(-0.1687f); cc.BG = C(-0.3313f); cc.BB = C( 0.5f);    cc.BA = 128;
   if (HAL_DCMIPP_PIPE_SetISPColorConversionConfig(&hdcmipp, DCMIPP_PIPE1, &cc) != HAL_OK) Error_Handler();
   if (HAL_DCMIPP_PIPE_EnableISPColorConversion(&hdcmipp, DCMIPP_PIPE1) != HAL_OK) Error_Handler();
+
+  /* ВАЖНО: гамма здесь пока НЕ включается.
+     В текущей схеме YUV-конверсия сделана в блоке ISP ColorConv, а гамма
+     стоит после него — она бы применялась к Y/U/V и давала фиолетовый оттенок.
+     Гамму можно включить, только если перенести конверсию в блок YUVConv
+     (HAL_DCMIPP_PIPE_SetYUVConversionConfig / EnableYUVConversion). */
 
   /* Баланс белого: по-канальное усиление перед цветовой конверсией.
      Формат: gain = (1 << Shift) * Multiplier / 128, т.е. 128 = x1.0.
