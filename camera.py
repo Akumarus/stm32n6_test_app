@@ -6,9 +6,13 @@
     'JPG1' — JPEG
 
 Протокол команд (хост -> плата): ASCII-строка, завершается "\\n":
-    "E<мкс>"        — экспозиция, например "E1500"
-    "G<мдБ>"        — усиление сенсора, например "G3000" (3.0 дБ)
-    "W<r>,<g>,<b>"  — баланс белого (усиления x1000), например "W1500,1000,1800"
+    "set-exposure-<мкс>"            — экспозиция, например "set-exposure-1500"
+    "set-gain-<мдБ>"                — усиление, например "set-gain-3000" (3.0 дБ)
+    "set-exposure-gain-<мкс>,<мдБ>" — экспозиция и усиление одним окном
+    "set-white-balance-<r>,<g>,<b>" — баланс белого (усиления x1000)
+    "set-sensor-mode-<0|1>"         — 0 = 2592x1944, 1 = 1312x972 (binning)
+    "set-output-mode-<0..3>"        — выходное разрешение
+    "set-bit-depth-<10|12>"         — битность сенсора
 
 В списке портов показываются только ACM/USB устройства:
 ttyACM*, ttyUSB*, usbmodem*, usbserial*, COM* с USB VID/PID.
@@ -775,12 +779,12 @@ class App(QtWidgets.QMainWindow):
     def _send_exposure(self, us):
         us = self._clamp_exposure(us)
         if self.reader is not None:
-            self.reader.send(f"E{us}\n".encode("ascii"))
+            self.reader.send(f"set-exposure-{us}\n".encode("ascii"))
 
     def _send_exposure_gain(self, us, mdb):
         us = self._clamp_exposure(us)
         if self.reader is not None:
-            self.reader.send(f"X{us},{mdb}\n".encode("ascii"))
+            self.reader.send(f"set-exposure-gain-{us},{mdb}\n".encode("ascii"))
 
     def _flicker_changed(self, _index):
         # Антифликер влияет на авто-экспозицию; ручную экспозицию не округляем
@@ -918,7 +922,7 @@ class App(QtWidgets.QMainWindow):
     def _send_sensor_mode(self):
         if self.reader is not None:
             mode = int(self.sensor_mode_cb.currentData() or 0)
-            self.reader.send(f"M{mode}\n".encode("ascii"))
+            self.reader.send(f"set-sensor-mode-{mode}\n".encode("ascii"))
 
     def _sensor_mode_changed(self, _index):
         # После смены режима авто-экспозиции нужно заново сойтись
@@ -951,7 +955,7 @@ class App(QtWidgets.QMainWindow):
     def _send_output_res(self):
         if self.reader is not None:
             mode = int(self.out_res_cb.currentData() or 0)
-            self.reader.send(f"O{mode}\n".encode("ascii"))
+            self.reader.send(f"set-output-mode-{mode}\n".encode("ascii"))
 
     def _output_res_changed(self, _index):
         self._ae_luma = None
@@ -968,7 +972,7 @@ class App(QtWidgets.QMainWindow):
     def _send_bit_depth(self):
         if self.reader is not None:
             bits = int(self.bit_depth_cb.currentData() or 10)
-            self.reader.send(f"D{bits}\n".encode("ascii"))
+            self.reader.send(f"set-bit-depth-{bits}\n".encode("ascii"))
 
     def _bit_depth_changed(self, _index):
         self._ae_luma = None
@@ -1001,7 +1005,7 @@ class App(QtWidgets.QMainWindow):
 
     def _send_gain(self, mdb):
         if self.reader is not None:
-            self.reader.send(f"G{mdb}\n".encode("ascii"))
+            self.reader.send(f"set-gain-{mdb}\n".encode("ascii"))
 
     # ---------------- Баланс белого ----------------
     @staticmethod
@@ -1039,7 +1043,7 @@ class App(QtWidgets.QMainWindow):
         if self.reader is not None:
             r = self.wb_r_slider.value()
             b = self.wb_b_slider.value()
-            self.reader.send(f"W{r},{WB_DEFAULT_G_MILLI},{b}\n".encode("ascii"))
+            self.reader.send(f"set-white-balance-{r},{WB_DEFAULT_G_MILLI},{b}\n".encode("ascii"))
 
     def _wb_reset(self):
         self._set_wb_ui(1000, 1000)

@@ -1,0 +1,221 @@
+#include "protocol.hpp"
+#include "cdc.hpp"
+#include <cstring>
+
+namespace {
+
+bool IsSpace(char c)
+{
+    return c == ' ' || c == '\t';
+}
+
+const char *SkipSpace(const char *p)
+{
+    while (IsSpace(*p))
+        ++p;
+    return p;
+}
+
+bool StartsWith(const char *line, const char *prefix, const char *&rest)
+{
+    size_t len = strlen(prefix);
+    if (strncmp(line, prefix, len) != 0)
+        return false;
+    rest = line + len;
+    return true;
+}
+
+bool ParseU32(const char *&p, uint32_t &value)
+{
+    p = SkipSpace(p);
+    if (*p < '0' || *p > '9')
+        return false;
+
+    uint32_t v = 0;
+    while (*p >= '0' && *p <= '9') {
+        uint32_t digit = uint32_t(*p - '0');
+        if (v > (UINT32_MAX - digit) / 10u)
+            return false;
+        v = v * 10u + digit;
+        ++p;
+    }
+    value = v;
+    return true;
+}
+
+bool ParseU32Arg(const char *p, uint32_t &value)
+{
+    if (!ParseU32(p, value))
+        return false;
+    return *SkipSpace(p) == '\0';
+}
+
+/* Разбирает список из count чисел через запятую; лишние символы запрещены. */
+bool ParseU32List(const char *p, uint32_t *values, uint32_t count)
+{
+    for (uint32_t i = 0; i < count; ++i) {
+        if (i > 0) {
+            p = SkipSpace(p);
+            if (*p != ',')
+                return false;
+            ++p;
+        }
+        if (!ParseU32(p, values[i]))
+            return false;
+    }
+    return *SkipSpace(p) == '\0';
+}
+
+} // namespace
+
+FrameHeader Protocol::NextJpegHeader(uint16_t width, uint16_t height, uint32_t size)
+{
+    FrameHeader header;
+    header.magic[0] = 'J';
+    header.magic[1] = 'P';
+    header.magic[2] = 'G';
+    header.magic[3] = '1';
+    header.width = width;
+    header.height = height;
+    header.size = size;
+    header.id = frameId_++;
+    return header;
+}
+
+OutputResolution Protocol::ResolveOutput(uint8_t outputMode, uint8_t sensorMode)
+{
+    OutputResolution res{};
+
+    res.sensorWidth = sensorMode ? 1312 : 2592;
+    res.sensorHeight = sensorMode ? 972 : 1944;
+
+    switch (outputMode) {
+        case 3:
+            res.width = 2560;
+            res.height = 1440;
+            break;
+        case 2:
+            res.width = 1920;
+            res.height = 1080;
+            break;
+        case 1:
+            res.width = 1280;
+            res.height = 720;
+            break;
+        default:
+            res.width = 640;
+            res.height = 480;
+            break;
+    }
+
+    res.cropHeight = outputMode ? (sensorMode ? 738 : 1458) : res.sensorHeight;
+    res.cropStart = ((res.sensorHeight - res.cropHeight) / 2) & ~1u;
+    return res;
+}
+
+void Protocol::StartJpegFrame(const uint8_t *data, uint32_t size, uint16_t width, uint16_t height)
+{
+    if (frameState_ != FrameState::Idle || data == nullptr || size == 0)
+        return;
+
+    header_ = NextJpegHeader(width, height, size);
+    frameData_ = data;
+    frameSize_ = size;
+    frameState_ = FrameState::SendHeader;
+}
+
+Protocol::FrameStatus Protocol::PollFrame()
+{
+    switch (frameState_) {
+        case FrameState::Idle:
+            return FrameStatus::Done;
+
+        case FrameState::SendHeader: {
+            Cdc::Status res = Cdc::write(header_.Data(), header_.DataSize());
+            if (res == Cdc::Status::Error) {
+                frameState_ = FrameState::Idle;
+                return FrameStatus::Error;
+            }
+            if (res == Cdc::Status::Done)
+                frameState_ = FrameState::SendData;
+            return FrameStatus::Wait;
+        }
+
+        case FrameState::SendData: {
+            Cdc::Status res = Cdc::write(const_cast<uint8_t *>(frameData_), frameSize_);
+            if (res == Cdc::Status::Error) {
+                frameState_ = FrameState::Idle;
+                return FrameStatus::Error;
+            }
+            if (res == Cdc::Status::Done) {
+                frameState_ = FrameState::Idle;
+                return FrameStatus::Done;
+            }
+            return FrameStatus::Wait;
+        }
+    }
+
+    return FrameStatus::Error;
+}
+
+void Protocol::Poll(ProtocolHandler &handler)
+{
+    uint32_t got = 0;
+    if (Cdc::read(rx_, sizeof(rx_), &got) != Cdc::Done)
+        return;
+
+    for (uint32_t i = 0; i < got; ++i) {
+        char c = char(rx_[i]);
+        if (c == '\r' || c == '\n') {
+            if (lineLen_ > 0) {
+                line_[lineLen_] = '\0';
+                Dispatch(line_, handler);
+                lineLen_ = 0;
+            }
+        } else if (lineLen_ < sizeof(line_) - 1) {
+            line_[lineLen_++] = c;
+        } else {
+            lineLen_ = 0; /* строка слишком длинная — сбрасываем */
+        }
+    }
+}
+
+void Protocol::Dispatch(char *line, ProtocolHandler &handler)
+{
+    char *start = line;
+    while (IsSpace(*start))
+        ++start;
+
+    char *end = start + strlen(start);
+    while (end > start && IsSpace(end[-1]))
+        --end;
+    *end = '\0';
+
+    const char *p = nullptr;
+    uint32_t value = 0;
+
+    if (StartsWith(start, "set-exposure-gain-", p)) {
+        uint32_t v[2];
+        if (ParseU32List(p, v, 2) && v[0] > 0)
+            handler.OnExposureGain(v[0], v[1]);
+    } else if (StartsWith(start, "set-exposure-", p)) {
+        if (ParseU32Arg(p, value) && value > 0)
+            handler.OnExposure(value);
+    } else if (StartsWith(start, "set-gain-", p)) {
+        if (ParseU32Arg(p, value))
+            handler.OnGain(value);
+    } else if (StartsWith(start, "set-white-balance-", p) || StartsWith(start, "set-wb-", p)) {
+        uint32_t v[3];
+        if (ParseU32List(p, v, 3) && v[0] > 0 && v[1] > 0 && v[2] > 0)
+            handler.OnWhiteBalance(v[0], v[1], v[2]);
+    } else if (StartsWith(start, "set-sensor-mode-", p)) {
+        if (ParseU32Arg(p, value) && value <= 1)
+            handler.OnSensorMode(uint8_t(value));
+    } else if (StartsWith(start, "set-output-mode-", p)) {
+        if (ParseU32Arg(p, value) && value <= 3)
+            handler.OnOutputMode(uint8_t(value));
+    } else if (StartsWith(start, "set-bit-depth-", p)) {
+        if (ParseU32Arg(p, value) && (value == 10 || value == 12))
+            handler.OnBitDepth(uint8_t(value));
+    }
+}
