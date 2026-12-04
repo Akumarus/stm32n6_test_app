@@ -11,40 +11,34 @@
 #include "sccb.hpp"
 #include "xspi.h"
 
-/* Кадровые плоскости: 640x480 / HD — во внутренней AXISRAM,
-   FullHD / 2K — во внешней PSRAM (XSPI1). */
-static uint32_t frameW = 640;
-static uint32_t frameH = 480;
-static uint8_t *frameBase = (uint8_t *)0x34000000;
-static uint32_t frameYSize = 640 * 480;
-static uint32_t frameCSize = frameYSize / 4;
-static uint32_t frameBytes = frameYSize + 2 * frameCSize;
+/* Разрешение */
+static uint32_t width = 640;
+static uint32_t height = 480;
 
-static uint8_t *jpegOut = (uint8_t *)0x34152000;
-static uint32_t JpegOutSize = 0x2E000u; /* 188 КБ, до 0x34180000 */
-static bool psramReady = false;
+/* Буферы YUV 4:2:0 во внешней PSRAM  */
+static uint8_t *rawImage = (uint8_t *)0x90000000;
+static uint32_t rawImageYLen = width * height;
+static uint32_t rawImageCLen = rawImageYLen / 4;
+static uint32_t rawImageBytes = rawImageYLen + 2 * rawImageCLen;
 
-static void SetVideoBuffers()
-{
-    frameBase = (uint8_t *)0x90000000;
-    jpegOut = (uint8_t *)0x91000000;
-    JpegOutSize = 2u * 1024u * 1024u;
-}
+/* Стартовый адрес и размер jpg */
+static uint8_t *jpgImage = (uint8_t *)0x91000000;
+static uint32_t jpgImageLen = 2u * 1024u * 1024u;
 
 static void SetFrameSize(uint32_t w, uint32_t h)
 {
-    frameW = w;
-    frameH = h;
-    frameYSize = w * h;
-    frameCSize = frameYSize / 4;
-    frameBytes = frameYSize + 2 * frameCSize;
+    width = w;
+    height = h;
+    rawImageYLen = w * h;
+    rawImageCLen = rawImageYLen / 4;
+    rawImageBytes = rawImageYLen + 2 * rawImageCLen;
 }
 
 static DCMIPP_FullPlanarDstAddressTypeDef Planes()
 {
-    uint8_t *y = frameBase;
-    uint8_t *u = y + frameYSize;
-    uint8_t *v = u + frameCSize;
+    uint8_t *y = rawImage;
+    uint8_t *u = y + rawImageYLen;
+    uint8_t *v = u + rawImageCLen;
     return {(uint32_t)y, (uint32_t)u, (uint32_t)v};
 }
 
@@ -110,8 +104,7 @@ extern "C" int main(void)
     MX_GPIO_Init();
 
     static Psram psram;
-    psramReady = psram.Init();
-    SetVideoBuffers();
+    psram.Init();
     MX_HPDMA1_Init();
     Cdc::Init();
     Csi::Init();
@@ -130,7 +123,7 @@ extern "C" int main(void)
     static Jpeg jpeg;
     SetFrameSize(640, 480);
 
-    if (!jpeg.Init(frameW, frameH, 82))
+    if (!jpeg.Init(width, height, 82))
         Error_Handler();
 
     Csi::StartCapture(Planes());
@@ -162,15 +155,15 @@ extern "C" int main(void)
 
         if (Csi::IsReady() && !protocol.IsSending()) {
             /* DCMIPP писал плоскости в обход кэша — сбрасываем устаревшие строки */
-            SCB_InvalidateDCache_by_Addr((void *)frameBase, frameBytes);
-            uint8_t *y = frameBase;
-            uint8_t *u = y + frameYSize;
-            uint8_t *v = u + frameCSize;
-            uint32_t jpeg_len = jpeg.Encode(y, u, v, jpegOut, JpegOutSize);
+            SCB_InvalidateDCache_by_Addr((void *)rawImage, rawImageBytes);
+            uint8_t *y = rawImage;
+            uint8_t *u = y + rawImageYLen;
+            uint8_t *v = u + rawImageCLen;
+            uint32_t len = jpeg.Encode(y, u, v, jpgImage, jpgImageLen);
             Csi::StartCapture(Planes());
-            if (jpeg_len) {
-                SCB_CleanDCache_by_Addr((void *)jpegOut, (jpeg_len + 31) & ~31u);
-                protocol.StartJpegFrame(jpegOut, jpeg_len, uint16_t(frameW), uint16_t(frameH));
+            if (len) {
+                SCB_CleanDCache_by_Addr((void *)jpgImage, (len + 31) & ~31u);
+                protocol.StartJpegFrame(jpgImage, len, uint16_t(width), uint16_t(height));
             }
         }
 
