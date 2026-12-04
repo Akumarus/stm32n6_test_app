@@ -10,32 +10,6 @@
 #include "sccb.hpp"
 #include "xspi.h"
 
-/* PSRAM (XSPI1) должна быть non-cacheable: в неё пишут DCMIPP и JPEG-DMA,
-   а читает CPU/USB. Иначе кэш даёт розовый оттенок и артефакты. */
-static void MPU_ConfigPsram()
-{
-    MPU_Attributes_InitTypeDef attr = {0};
-    MPU_Region_InitTypeDef region = {0};
-
-    HAL_MPU_Disable();
-
-    attr.Number = MPU_ATTRIBUTES_NUMBER0;
-    attr.Attributes = INNER_OUTER(MPU_NOT_CACHEABLE);
-    HAL_MPU_ConfigMemoryAttributes(&attr);
-
-    region.Enable = MPU_REGION_ENABLE;
-    region.Number = MPU_REGION_NUMBER0;
-    region.AttributesIndex = MPU_ATTRIBUTES_NUMBER0;
-    region.BaseAddress = 0x90000000u;
-    region.LimitAddress = 0x92000000u - 1u;
-    region.AccessPermission = MPU_REGION_ALL_RW;
-    region.DisableExec = MPU_INSTRUCTION_ACCESS_DISABLE;
-    region.IsShareable = MPU_ACCESS_NOT_SHAREABLE;
-    HAL_MPU_ConfigRegion(&region);
-
-    HAL_MPU_Enable(MPU_PRIVILEGED_DEFAULT);
-}
-
 /* Кадровые плоскости: 640x480 / HD — во внутренней AXISRAM,
    FullHD / 2K — во внешней PSRAM (XSPI1). */
 static uint32_t frameW = 640;
@@ -222,7 +196,6 @@ bool SelfTest(void)
 extern "C" int main(void)
 {
     HAL_Init();
-    MPU_ConfigPsram();
     SCB_EnableICache();
     SCB_EnableDCache();
     SystemClock_Config();
