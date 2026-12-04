@@ -131,68 +131,6 @@ static void HandleCommand(Imx335 &cam, const char *line)
         cam.SetGain(value);
 }
 
-constexpr uint32_t PsramBase = 0x90000000u;
-constexpr size_t PsramSize = 32u * 1024u * 1024u;
-
-// 1. Шина данных: бегущая единица и ноль по одному адресу
-static bool TestDataBus(volatile uint32_t *addr)
-{
-    for (uint32_t bit = 1; bit != 0; bit <<= 1) {
-        *addr = bit;
-        if (*addr != bit)
-            return false;
-        *addr = ~bit;
-        if (*addr != ~bit)
-            return false;
-    }
-    return true;
-}
-
-// 2. Шина адреса: в ячейки со степенями двойки пишем свой адрес
-static bool TestAddressBus(volatile uint32_t *base, size_t bytes)
-{
-    size_t words = bytes / sizeof(uint32_t);
-
-    for (size_t off = 1; off < words; off <<= 1)
-        base[off] = static_cast<uint32_t>(off);
-    base[0] = 0xAAAAAAAAu;
-
-    for (size_t off = 1; off < words; off <<= 1)
-        if (base[off] != static_cast<uint32_t>(off))
-            return false;
-    return true;
-}
-
-// 3. Полное заполнение и проверка паттерном (уникальное значение для каждого слова)
-static bool TestFill(volatile uint32_t *base, size_t bytes, uint32_t seed)
-{
-    size_t words = bytes / sizeof(uint32_t);
-
-    for (size_t i = 0; i < words; i++)
-        base[i] = static_cast<uint32_t>(i) * 2654435761u ^ seed;
-
-    for (size_t i = 0; i < words; i++)
-        if (base[i] != (static_cast<uint32_t>(i) * 2654435761u ^ seed))
-            return false;
-    return true;
-}
-
-bool psramOk = false;
-
-bool SelfTest(void)
-{
-    auto *mem = reinterpret_cast<volatile uint32_t *>(PsramBase);
-
-    if (!TestDataBus(mem))
-        return false;
-    if (!TestAddressBus(mem, PsramSize))
-        return false;
-    if (!TestFill(mem, 1024 * 1024, 0x12345678u))
-        return false; // сначала 1 МБ
-    // потом можно всю память: TestFill(mem, PsramSize, 0xA5A5A5A5u)
-    return true;
-}
-
 extern "C" int main(void)
 {
     HAL_Init();
@@ -203,9 +141,6 @@ extern "C" int main(void)
 
     static Psram psram;
     psramReady = psram.Init();
-    if (SelfTest()) {
-        psramOk = true;
-    }
     MX_HPDMA1_Init();
     Cdc::Init();
     Csi::Init();
