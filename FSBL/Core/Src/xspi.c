@@ -75,16 +75,6 @@ void MX_XSPI1_Init(void)
 void HAL_XSPI_MspInit(XSPI_HandleTypeDef* xspiHandle)
 {
 
-    __HAL_RCC_PWR_CLK_ENABLE();
-    HAL_PWREx_EnableVddIO2();
-    HAL_PWREx_ConfigVddIORange(PWR_VDDIO2, PWR_VDDIO_RANGE_1V8);
-
-    RCC_PeriphCLKInitTypeDef clk = {0};
-    clk.PeriphClockSelection = RCC_PERIPHCLK_XSPI1;
-    clk.Xspi1ClockSelection = RCC_XSPI1CLKSOURCE_HCLK;
-    (void)HAL_RCCEx_PeriphCLKConfig(&clk);
-
-    
   GPIO_InitTypeDef GPIO_InitStruct = {0};
   RCC_PeriphCLKInitTypeDef PeriphClkInitStruct = {0};
   if(xspiHandle->Instance==XSPI1)
