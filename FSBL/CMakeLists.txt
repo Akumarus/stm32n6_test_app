@@ -66,6 +66,7 @@ target_sources(${CMAKE_PROJECT_NAME} PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/../bsp/hal/csi.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../bsp/usb/cdc.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../bsp/main.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../bsp/psram.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../bsp/stream.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../bsp/imx335/imx335.cpp
 )

@@ -6,6 +6,7 @@
 #include "i2c.hpp"
 #include "imx335.hpp"
 #include "jpeg.hpp"
+#include "psram.hpp"
 #include "sccb.hpp"
 #include "xspi.h"
 
@@ -156,6 +157,68 @@ static void HandleCommand(Imx335 &cam, const char *line)
         cam.SetGain(value);
 }
 
+constexpr uint32_t PsramBase = 0x90000000u;
+constexpr size_t PsramSize = 32u * 1024u * 1024u;
+
+// 1. Шина данных: бегущая единица и ноль по одному адресу
+static bool TestDataBus(volatile uint32_t *addr)
+{
+    for (uint32_t bit = 1; bit != 0; bit <<= 1) {
+        *addr = bit;
+        if (*addr != bit)
+            return false;
+        *addr = ~bit;
+        if (*addr != ~bit)
+            return false;
+    }
+    return true;
+}
+
+// 2. Шина адреса: в ячейки со степенями двойки пишем свой адрес
+static bool TestAddressBus(volatile uint32_t *base, size_t bytes)
+{
+    size_t words = bytes / sizeof(uint32_t);
+
+    for (size_t off = 1; off < words; off <<= 1)
+        base[off] = static_cast<uint32_t>(off);
+    base[0] = 0xAAAAAAAAu;
+
+    for (size_t off = 1; off < words; off <<= 1)
+        if (base[off] != static_cast<uint32_t>(off))
+            return false;
+    return true;
+}
+
+// 3. Полное заполнение и проверка паттерном (уникальное значение для каждого слова)
+static bool TestFill(volatile uint32_t *base, size_t bytes, uint32_t seed)
+{
+    size_t words = bytes / sizeof(uint32_t);
+
+    for (size_t i = 0; i < words; i++)
+        base[i] = static_cast<uint32_t>(i) * 2654435761u ^ seed;
+
+    for (size_t i = 0; i < words; i++)
+        if (base[i] != (static_cast<uint32_t>(i) * 2654435761u ^ seed))
+            return false;
+    return true;
+}
+
+bool psramOk = false;
+
+bool SelfTest(void)
+{
+    auto *mem = reinterpret_cast<volatile uint32_t *>(PsramBase);
+
+    if (!TestDataBus(mem))
+        return false;
+    if (!TestAddressBus(mem, PsramSize))
+        return false;
+    if (!TestFill(mem, 1024 * 1024, 0x12345678u))
+        return false; // сначала 1 МБ
+    // потом можно всю память: TestFill(mem, PsramSize, 0xA5A5A5A5u)
+    return true;
+}
+
 extern "C" int main(void)
 {
     HAL_Init();
@@ -164,7 +227,12 @@ extern "C" int main(void)
     SCB_EnableDCache();
     SystemClock_Config();
     MX_GPIO_Init();
-    psramReady = (PSRAM_Init() != 0);
+
+    static Psram psram;
+    psramReady = psram.Init();
+    if (SelfTest()) {
+        psramOk = true;
+    }
     MX_HPDMA1_Init();
     Cdc::Init();
     Csi::Init();
@@ -226,8 +294,8 @@ extern "C" int main(void)
             }
         }
 
-        if ((pendingSensorMode >= 0 || pendingBitDepth >= 0 ||
-             pendingOutputMode >= 0) && tx == IDLE) {
+        if ((pendingSensorMode >= 0 || pendingBitDepth >= 0 || pendingOutputMode >= 0) &&
+            tx == IDLE) {
             if (pendingSensorMode >= 0)
                 sensorMode = uint8_t(pendingSensorMode);
             if (pendingBitDepth >= 0)
@@ -241,10 +309,22 @@ extern "C" int main(void)
 
             uint32_t outW = 640, outH = 480;
             switch (outputMode) {
-                case 3: outW = 2560; outH = 1440; break;
-                case 2: outW = 1920; outH = 1080; break;
-                case 1: outW = 1280; outH = 720; break;
-                default: outW = 640; outH = 480; break;
+                case 3:
+                    outW = 2560;
+                    outH = 1440;
+                    break;
+                case 2:
+                    outW = 1920;
+                    outH = 1080;
+                    break;
+                case 1:
+                    outW = 1280;
+                    outH = 720;
+                    break;
+                default:
+                    outW = 640;
+                    outH = 480;
+                    break;
             }
 
             /* binning не умеет апскейлить: максимум HD */
@@ -286,8 +366,8 @@ extern "C" int main(void)
             jpeg_len = jpeg.Encode(y, u, v, jpegOut, JpegOutSize);
             Csi::StartCapture(Planes());
             if (jpeg_len) {
-                hdr = {{'J', 'P', 'G', '1'}, uint16_t(frameW), uint16_t(frameH),
-                       jpeg_len, frame_id++};
+                hdr = {
+                    {'J', 'P', 'G', '1'}, uint16_t(frameW), uint16_t(frameH), jpeg_len, frame_id++};
                 tx = SEND_HDR;
             }
         }
