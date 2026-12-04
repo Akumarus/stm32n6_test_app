@@ -23,18 +23,11 @@ static uint8_t *jpegOut = (uint8_t *)0x34152000;
 static uint32_t JpegOutSize = 0x2E000u; /* 188 КБ, до 0x34180000 */
 static bool psramReady = false;
 
-static void SetVideoBuffers(bool external)
+static void SetVideoBuffers()
 {
-    if (external) {
-        /* FullHD/2K: кадр и JPEG — во внешней PSRAM */
-        frameBase = (uint8_t *)0x90000000;
-        jpegOut = (uint8_t *)0x91000000;
-        JpegOutSize = 2u * 1024u * 1024u;
-    } else {
-        frameBase = (uint8_t *)0x34000000;
-        jpegOut = (uint8_t *)0x34152000;
-        JpegOutSize = 0x2E000u;
-    }
+    frameBase = (uint8_t *)0x90000000;
+    jpegOut = (uint8_t *)0x91000000;
+    JpegOutSize = 2u * 1024u * 1024u;
 }
 
 static void SetFrameSize(uint32_t w, uint32_t h)
@@ -141,6 +134,7 @@ extern "C" int main(void)
 
     static Psram psram;
     psramReady = psram.Init();
+    SetVideoBuffers();
     MX_HPDMA1_Init();
     Cdc::Init();
     Csi::Init();
@@ -155,6 +149,7 @@ extern "C" int main(void)
 
     static Jpeg jpeg;
     SetFrameSize(640, 480);
+
     if (!jpeg.Init(frameW, frameH, 82))
         Error_Handler();
 
@@ -235,20 +230,6 @@ extern "C" int main(void)
                     break;
             }
 
-            /* binning не умеет апскейлить: максимум HD */
-            if (sensorMode && outputMode > 1) {
-                outputMode = 1;
-                outW = 1280;
-                outH = 720;
-            }
-            /* без PSRAM FullHD/2K недоступны */
-            if (outputMode >= 2 && !psramReady) {
-                outputMode = 1;
-                outW = 1280;
-                outH = 720;
-            }
-
-            bool external = (outputMode >= 2);
             uint32_t cropV = outputMode ? (sensorMode ? 738 : 1458) : inH;
             uint32_t cropStart = ((inH - cropV) / 2) & ~1u;
 
@@ -257,7 +238,6 @@ extern "C" int main(void)
             imx335.SetMode(sensorMode, bitDepth);
             Csi::SetBitDepth(bitDepth);
             Csi::SetVideoMode(outW, outH, inW, inH, cropStart, cropV);
-            SetVideoBuffers(external);
             SetFrameSize(outW, outH);
             if (!jpeg.Init(outW, outH, 82))
                 Error_Handler();
