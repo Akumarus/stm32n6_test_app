@@ -223,18 +223,6 @@ void SystemIsolation_Config(void)
 
   /* RIF-Aware IPs Config */
 
-  /* set up HPDMA configuration */
-  /* set HPDMA1 channel 14 used by JPEG */
-  if (HAL_DMA_ConfigChannelAttributes(&handle_HPDMA1_Channel14,DMA_CHANNEL_SEC|DMA_CHANNEL_PRIV|DMA_CHANNEL_SRC_SEC|DMA_CHANNEL_DEST_SEC)!= HAL_OK )
-  {
-    Error_Handler();
-  }
-  /* set HPDMA1 channel 15 used by JPEG */
-  if (HAL_DMA_ConfigChannelAttributes(&handle_HPDMA1_Channel15,DMA_CHANNEL_SEC|DMA_CHANNEL_PRIV|DMA_CHANNEL_SRC_SEC|DMA_CHANNEL_DEST_SEC)!= HAL_OK )
-  {
-    Error_Handler();
-  }
-
   /* set up PWR configuration */
   HAL_PWR_ConfigAttributes(PWR_ITEM_0,PWR_SEC_NPRIV);
 
@@ -267,6 +255,16 @@ void SystemIsolation_Config(void)
 
 /* USER CODE END RIF_Init 1 */
 /* USER CODE BEGIN RIF_Init 2 */
+
+  /* RISAF11 защищает XSPI1 (внешняя PSRAM, 0x90000000).
+     VENC, DCMIPP и CPU должны иметь доступ к буферам кадра и JPEG. */
+  __HAL_RCC_RISAF_CLK_ENABLE();
+
+  RISAF11_S->REG[0].STARTR  = 0x00000000U;
+  RISAF11_S->REG[0].ENDR    = 0x01FFFFFFU;
+  RISAF11_S->REG[0].CIDCFGR = 0x00030003U;
+  RISAF11_S->REG[0].CFGR    = 0x00000101U;
+  RISAF11_S->IACR = RISAF_IACR_CAEF | RISAF_IACR_IAEF;
 
 /* USER CODE END RIF_Init 2 */
 

@@ -19,11 +19,10 @@ static uint32_t height = 480;
 static uint8_t *rawImage = (uint8_t *)0x90000000;
 static uint32_t rawImageYLen = width * height;
 static uint32_t rawImageCLen = rawImageYLen / 4;
-static uint32_t rawImageBytes = rawImageYLen + 2 * rawImageCLen;
 
 /* Стартовый адрес и размер jpg */
 static uint8_t *jpgImage = (uint8_t *)0x91000000;
-static uint32_t jpgImageLen = 2u * 1024u * 1024u;
+static uint32_t jpgImageLen = 4u * 1024u * 1024u;
 
 static void SetFrameSize(uint32_t w, uint32_t h)
 {
@@ -31,7 +30,6 @@ static void SetFrameSize(uint32_t w, uint32_t h)
     height = h;
     rawImageYLen = w * h;
     rawImageCLen = rawImageYLen / 4;
-    rawImageBytes = rawImageYLen + 2 * rawImageCLen;
 }
 
 static DCMIPP_FullPlanarDstAddressTypeDef Planes()
@@ -40,6 +38,31 @@ static DCMIPP_FullPlanarDstAddressTypeDef Planes()
     uint8_t *u = y + rawImageYLen;
     uint8_t *v = u + rawImageCLen;
     return {(uint32_t)y, (uint32_t)u, (uint32_t)v};
+}
+
+/* VENC требует, чтобы входные и выходные буферы были в некэшируемой памяти:
+   он пишет и читает их своим bus-master'ом в обход D-кэша CPU. */
+static void MpuConfigPsramNonCacheable()
+{
+    MPU_Attributes_InitTypeDef attr = {};
+    attr.Number = MPU_ATTRIBUTES_NUMBER0;
+    attr.Attributes = INNER_OUTER(MPU_NOT_CACHEABLE);
+
+    HAL_MPU_Disable();
+    HAL_MPU_ConfigMemoryAttributes(&attr);
+
+    MPU_Region_InitTypeDef region = {};
+    region.Enable = MPU_REGION_ENABLE;
+    region.Number = MPU_REGION_NUMBER0;
+    region.BaseAddress = 0x90000000u;
+    region.LimitAddress = 0x91FFFFFFu;
+    region.AttributesIndex = MPU_ATTRIBUTES_NUMBER0;
+    region.AccessPermission = MPU_REGION_ALL_RW;
+    region.DisableExec = MPU_INSTRUCTION_ACCESS_DISABLE;
+    region.IsShareable = MPU_ACCESS_NOT_SHAREABLE;
+    HAL_MPU_ConfigRegion(&region);
+
+    HAL_MPU_Enable(MPU_PRIVILEGED_DEFAULT);
 }
 
 static uint8_t sensorMode = 0;
@@ -100,6 +123,7 @@ extern "C" int main(void)
     HAL_Init();
     SCB_EnableICache();
     SCB_EnableDCache();
+    MpuConfigPsramNonCacheable();
     SystemClock_Config();
     MX_GPIO_Init();
 
@@ -154,15 +178,12 @@ extern "C" int main(void)
         }
 
         if (Csi::IsReady() && !protocol.IsSending()) {
-            /* DCMIPP писал плоскости в обход кэша — сбрасываем устаревшие строки */
-            SCB_InvalidateDCache_by_Addr((void *)rawImage, rawImageBytes);
             uint8_t *y = rawImage;
             uint8_t *u = y + rawImageYLen;
             uint8_t *v = u + rawImageCLen;
             uint32_t len = jpeg.Encode(y, u, v, jpgImage, jpgImageLen);
             Csi::StartCapture(Planes());
             if (len) {
-                SCB_CleanDCache_by_Addr((void *)jpgImage, (len + 31) & ~31u);
                 protocol.StartJpegFrame(jpgImage, len, uint16_t(width), uint16_t(height));
             }
         }
