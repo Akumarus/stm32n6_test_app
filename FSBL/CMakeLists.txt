@@ -57,6 +57,7 @@ target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/../bsp/sccb
     ${CMAKE_CURRENT_SOURCE_DIR}/../bsp/hal
     ${CMAKE_CURRENT_SOURCE_DIR}/../bsp/hal/core
+    ${CMAKE_CURRENT_SOURCE_DIR}/../bsp/hal/stm32
     ${CMAKE_CURRENT_SOURCE_DIR}/../bsp/usb
     ${CMAKE_CURRENT_SOURCE_DIR}/../Middlewares/ST/VideoEncoder_EWL
     ${CMAKE_CURRENT_SOURCE_DIR}/../Middlewares/Third_Party/VideoEncoder/inc

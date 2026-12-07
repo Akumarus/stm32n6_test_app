@@ -130,7 +130,6 @@ extern "C" int main(void)
 
     static Psram psram;
     psram.Init();
-    MX_HPDMA1_Init();
     Cdc::Init();
     Csi::Init();
     I2c1::Init();
@@ -153,8 +152,7 @@ extern "C" int main(void)
 
     SystemIsolation_Config();
 
-    if (!Display::Init())
-        Error_Handler();
+    Display::Init();
 
     if (!Csi::StartPreview(uint32_t(uintptr_t(Display::FrameBuffer())), Display::Width,
                            Display::Height, 2592, 1944))
@@ -182,9 +180,6 @@ extern "C" int main(void)
             if (!jpeg.Init(res.width, res.height, 82))
                 Error_Handler();
             imx335.SetStream(true);
-            // if (!Csi::StartPreview(uint32_t(uintptr_t(Display::FrameBuffer())), Display::Width,
-            //                        Display::Height, res.sensorWidth, res.sensorHeight))
-            //     Error_Handler();
             Csi::StartCapture(Planes());
         }
 

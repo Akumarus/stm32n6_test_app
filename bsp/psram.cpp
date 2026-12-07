@@ -1,12 +1,6 @@
 #include "psram.hpp"
+#include "macro.hpp"
 #include "xspi.h"
-
-#define RETURN_IF_FALSE(expr)                                                                      \
-    do {                                                                                           \
-        if (!(expr)) {                                                                             \
-            return false;                                                                          \
-        }                                                                                          \
-    } while (0)
 
 bool Psram::Init(void)
 {
