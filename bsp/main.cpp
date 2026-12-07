@@ -10,6 +10,7 @@
 #include "protocol.hpp"
 #include "psram.hpp"
 #include "sccb.hpp"
+#include "ui.hpp"
 #include "xspi.h"
 
 /* Разрешение */
@@ -152,15 +153,29 @@ extern "C" int main(void)
 
     SystemIsolation_Config();
 
-    Display::Init();
+    if (!Display::Init())
+        Error_Handler();
+    if (!Ui::Init())
+        Error_Handler();
 
     if (!Csi::StartPreview(uint32_t(uintptr_t(Display::FrameBuffer())), Display::Width,
                            Display::Height, 2592, 1944))
         Error_Handler();
     Csi::StartCapture(Planes());
 
+    uint32_t encodedFrames = 0;
+
     while (1) {
         ux_system_tasks_run();
+
+        static uint32_t fpsTick = HAL_GetTick();
+        const uint32_t now = HAL_GetTick();
+        if (now - fpsTick >= 1000u) {
+            fpsTick = now;
+            const uint32_t encodedFps = encodedFrames;
+            encodedFrames = 0;
+            Ui::Update(Csi::TakePreviewFrames(), Csi::TakeSensorFrames(), encodedFps);
+        }
 
         protocol.Poll(commands);
 
@@ -192,6 +207,7 @@ extern "C" int main(void)
             uint32_t len = jpeg.Encode(y, plane2, plane1, jpgImage, jpgImageLen);
             Csi::StartCapture(Planes());
             if (len) {
+                ++encodedFrames;
                 protocol.StartJpegFrame(jpgImage, len, uint16_t(width), uint16_t(height));
             }
         }

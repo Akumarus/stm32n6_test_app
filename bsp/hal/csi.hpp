@@ -30,6 +30,26 @@ class Csi {
     static void OnFrame() { frameReady = true; }
     static bool IsReady() { return frameReady; }
 
+    /* Счётчики кадров для OSD. Вызываются из прерываний DCMIPP/CSI. */
+    static void OnPreviewFrame() { ++previewFrames; }
+    static void OnSensorFrame() { ++sensorFrames; }
+
+    /* Забирает накопленное значение и обнуляет счётчик. */
+    static uint32_t TakePreviewFrames() { return Take(previewFrames); }
+    static uint32_t TakeSensorFrames() { return Take(sensorFrames); }
+
   private:
+    static uint32_t Take(volatile uint32_t &counter)
+    {
+        const uint32_t primask = __get_PRIMASK();
+        __disable_irq();
+        const uint32_t value = counter;
+        counter = 0;
+        __set_PRIMASK(primask);
+        return value;
+    }
+
     static inline bool frameReady = false;
+    static inline volatile uint32_t previewFrames = 0;
+    static inline volatile uint32_t sensorFrames = 0;
 };

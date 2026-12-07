@@ -1,15 +1,10 @@
 #pragma once
 #include "../../macro.hpp"
-#include "lcd.h"
-// #include "stm32n6570_discovery_conf.h"
-// #include "stm32n6570_discovery_lcd.h"
 #include "stm32n657xx.h"
-#include "stm32n6xx_hal_gpio.h"
-#include "stm32n6xx_hal_ltdc.h"
-#include "stm32n6xx_hal_rcc.h"
-#include "stm32n6xx_hal_rcc_ex.h"
+#include "stm32n6xx_hal.h"
 #include <cstdint>
 
+/* Прямая настройка LTDC без BSP. Слой 0 — видео, слой 1 — OSD. */
 class PLtdc {
   public:
     static bool Init(uint32_t width, uint32_t height, uint32_t format, uint32_t address)
@@ -18,11 +13,36 @@ class PLtdc {
         RETURN_IF_FALSE(InitGpio());
         RETURN_IF_FALSE(InitClock());
         RETURN_IF_FALSE(InitHardware(width, height));
-        RETURN_IF_FALSE(ConfigLayer(width, height, format));
-        RETURN_IF_FALSE(SetLayerAddress(0, address));
+        RETURN_IF_FALSE(ConfigLayer(0, 0, 0, width, height, format, address));
         RETURN_IF_FALSE(Enable());
         return true;
     }
+
+    /* Настраивает слой 1 (foreground) как OSD-окно поверх видео. */
+    static bool InitOverlay(uint32_t x, uint32_t y, uint32_t width, uint32_t height, uint32_t format,
+                            uint32_t address)
+    {
+        RETURN_IF_FALSE(ConfigLayer(1, x, y, width, height, format, address));
+        RETURN_IF_FALSE(HAL_LTDC_ConfigBlendingOrder(&ltdc, LTDC_BLENDING_ORDER_FOREGROUND, 1) ==
+                        HAL_OK);
+        RETURN_IF_FALSE(HAL_LTDC_ConfigBlendingOrder(&ltdc, LTDC_BLENDING_ORDER_BACKGROUND, 0) ==
+                        HAL_OK);
+        RETURN_IF_FALSE(Reload());
+        return true;
+    }
+
+    /* Меняет адрес кадра слоя. reload=false — применить позже через Reload(). */
+    static bool SetLayerAddress(uint32_t layerIdx, uint32_t address, bool reload)
+    {
+        if (reload)
+            RETURN_IF_FALSE(HAL_LTDC_SetAddress(&ltdc, address, layerIdx) == HAL_OK);
+        else
+            RETURN_IF_FALSE(HAL_LTDC_SetAddress_NoReload(&ltdc, address, layerIdx) == HAL_OK);
+        return true;
+    }
+
+    /* Перезагрузка конфигурации слоёв по вертикальному гашению. */
+    static bool Reload() { return HAL_LTDC_Reload(&ltdc, LTDC_RELOAD_VERTICAL_BLANKING) == HAL_OK; }
 
   private:
     static constexpr uint32_t Hsync = 4;
@@ -33,14 +53,11 @@ class PLtdc {
     static constexpr uint32_t Vfp = 4;
 
     static inline LTDC_HandleTypeDef ltdc = {0};
-    static inline bool reloadEnable = true;
 
     static bool InitDma2D(void)
     {
-        /** Enable the DMA2D clock */
         __HAL_RCC_DMA2D_CLK_ENABLE();
 
-        /** Toggle Sw reset of DMA2D IP */
         __HAL_RCC_DMA2D_FORCE_RESET();
         __HAL_RCC_DMA2D_RELEASE_RESET();
 
@@ -113,9 +130,9 @@ class PLtdc {
         config.Mode = GPIO_MODE_OUTPUT_PP;
         HAL_GPIO_Init(GPIOG, &config);
 
-        HAL_GPIO_WritePin(GPIOQ, GPIO_PIN_3, GPIO_PIN_SET); /* LCD On */ /* PQ3  LCD_ONOFF   */
-        HAL_GPIO_WritePin(GPIOG, GPIO_PIN_13, GPIO_PIN_SET); /* Display Enable */ /* PG13 LCD_DE */
-        HAL_GPIO_WritePin(GPIOQ, GPIO_PIN_6, GPIO_PIN_SET);
+        HAL_GPIO_WritePin(GPIOQ, GPIO_PIN_3, GPIO_PIN_SET);  /* LCD On */
+        HAL_GPIO_WritePin(GPIOG, GPIO_PIN_13, GPIO_PIN_SET); /* Display Enable */
+        HAL_GPIO_WritePin(GPIOQ, GPIO_PIN_6, GPIO_PIN_SET);  /* 100% Brightness */
 
         return true;
     }
@@ -126,6 +143,7 @@ class PLtdc {
         rcc.PeriphClockSelection = RCC_PERIPHCLK_LTDC;
         rcc.LtdcClockSelection = RCC_LTDCCLKSOURCE_IC16;
         rcc.ICSelection[RCC_IC16].ClockSelection = RCC_ICCLKSOURCE_PLL4;
+        /* PLL4 = 1200 МГц, 1200 / 48 = 25 МГц PCLK для RK050HR18. */
         rcc.ICSelection[RCC_IC16].ClockDivider = 48;
         RETURN_IF_FALSE(HAL_RCCEx_PeriphCLKConfig(&rcc) == HAL_OK);
 
@@ -155,35 +173,26 @@ class PLtdc {
         return true;
     }
 
-    static bool ConfigLayer(uint32_t width, uint32_t height, uint32_t format)
+    static bool ConfigLayer(uint32_t layerIdx, uint32_t x, uint32_t y, uint32_t width,
+                            uint32_t height, uint32_t format, uint32_t address)
     {
         LTDC_LayerCfgTypeDef layer = {0};
-        layer.WindowX0 = 0;
-        layer.WindowX1 = width;
-        layer.WindowY0 = 0;
-        layer.WindowY1 = height;
+        layer.WindowX0 = x;
+        layer.WindowX1 = x + width;
+        layer.WindowY0 = y;
+        layer.WindowY1 = y + height;
         layer.PixelFormat = format;
         layer.Alpha = LTDC_LxCACR_CONSTA;
         layer.Alpha0 = 0;
         layer.BlendingFactor1 = LTDC_BLENDING_FACTOR1_PAxCA;
         layer.BlendingFactor2 = LTDC_BLENDING_FACTOR2_PAxCA;
-        layer.FBStartAdress = 0x91400000U;
-        layer.ImageWidth = (width - 0);
-        layer.ImageHeight = (height - 0);
+        layer.FBStartAdress = address;
+        layer.ImageWidth = width;
+        layer.ImageHeight = height;
         layer.Backcolor.Blue = 0;
         layer.Backcolor.Green = 0;
         layer.Backcolor.Red = 0;
-        RETURN_IF_FALSE(HAL_LTDC_ConfigLayer(&ltdc, &layer, 0) == HAL_OK);
-
-        return true;
-    }
-
-    static bool SetLayerAddress(uint32_t layerIdx, uint32_t address)
-    {
-        if (reloadEnable)
-            RETURN_IF_FALSE(HAL_LTDC_SetAddress(&ltdc, address, layerIdx) == HAL_OK);
-        else
-            RETURN_IF_FALSE(HAL_LTDC_SetAddress_NoReload(&ltdc, address, layerIdx) == HAL_OK);
+        RETURN_IF_FALSE(HAL_LTDC_ConfigLayer(&ltdc, &layer, layerIdx) == HAL_OK);
 
         return true;
     }
