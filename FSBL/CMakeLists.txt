@@ -58,6 +58,10 @@ target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/../bsp/hal
     ${CMAKE_CURRENT_SOURCE_DIR}/../bsp/hal/core
     ${CMAKE_CURRENT_SOURCE_DIR}/../bsp/usb
+    ${CMAKE_CURRENT_SOURCE_DIR}/../Middlewares/ST/VideoEncoder_EWL
+    ${CMAKE_CURRENT_SOURCE_DIR}/../Middlewares/Third_Party/VideoEncoder/inc
+    ${CMAKE_CURRENT_SOURCE_DIR}/../Middlewares/Third_Party/VideoEncoder/source/common
+    ${CMAKE_CURRENT_SOURCE_DIR}/../Middlewares/Third_Party/VideoEncoder/source/jpeg
 )
 
 # Add sources to executable
@@ -70,6 +74,18 @@ target_sources(${CMAKE_PROJECT_NAME} PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/../bsp/psram.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../bsp/stream.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../bsp/imx335/imx335.cpp
+
+    ${CMAKE_CURRENT_SOURCE_DIR}/../Middlewares/ST/VideoEncoder_EWL/ewl_impl.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/../Middlewares/Third_Party/VideoEncoder/source/common/encasiccontroller.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/../Middlewares/Third_Party/VideoEncoder/source/common/encasiccontroller_v2.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/../Middlewares/Third_Party/VideoEncoder/source/common/encswhwregisters.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/../Middlewares/Third_Party/VideoEncoder/source/common/encpreprocess.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/../Middlewares/Third_Party/VideoEncoder/source/jpeg/EncJpeg.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/../Middlewares/Third_Party/VideoEncoder/source/jpeg/EncJpegCodeFrame.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/../Middlewares/Third_Party/VideoEncoder/source/jpeg/EncJpegInit.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/../Middlewares/Third_Party/VideoEncoder/source/jpeg/EncJpegPutBits.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/../Middlewares/Third_Party/VideoEncoder/source/jpeg/JpegEncApi.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/../Drivers/STM32N6xx_HAL_Driver/Src/stm32n6xx_ll_venc.c
 )
 
 # Link directories setup
