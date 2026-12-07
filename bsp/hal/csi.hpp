@@ -12,6 +12,11 @@ class Csi {
     static bool StartCapture(const DCMIPP_FullPlanarDstAddressTypeDef &a);
     static bool StopStream();
 
+    /* Живое превью через pipe2: RGB565 прямо в framebuffer LCD. */
+    static bool StartPreview(uint32_t addr, uint32_t outW, uint32_t outH,
+                             uint32_t inW, uint32_t inH);
+    static bool StopPreview();
+
     /* Настройка выхода pipe1: crop по вертикали + downsize + pitch. */
     static bool SetVideoMode(uint32_t outW, uint32_t outH,
                              uint32_t inW, uint32_t inH,

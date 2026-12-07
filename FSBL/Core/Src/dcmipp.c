@@ -117,29 +117,26 @@ void MX_DCMIPP_Init(void)
     Error_Handler();
   }
 
-  #define K 256.f   /* 1.0 = 256 — сверить с RM0486 */
-  #define C(x) ((int16_t)((x) * K + ((x) < 0 ? -0.5f : 0.5f)))
-  
-  DCMIPP_ColorConversionConfTypeDef cc = {0};
-  cc.ClampOutputSamples = ENABLE;
-  cc.OutputSamplesType  = DCMIPP_CLAMP_YUV;
-/* строка R -> Cr (V-плоскость) */
-cc.RR = C( 0.5f);    cc.RG = C(-0.4187f); cc.RB = C(-0.0813f); cc.RA = 128;
-/* строка G -> Y */
-cc.GR = C( 0.299f);  cc.GG = C( 0.587f);  cc.GB = C( 0.114f);  cc.GA = 0;
-/* строка B -> Cb (U-плоскость) */
-cc.BR = C(-0.1687f); cc.BG = C(-0.3313f); cc.BB = C( 0.5f);    cc.BA = 128;
-  /* YUV-конверсия через ISP ColorConv (проверенная схема).
-     Гамму здесь НЕ включаем: в этой схеме она применяется к Y/U/V
-     и даёт фиолетовый оттенок/искажение цветов. */
-  if (HAL_DCMIPP_PIPE_SetISPColorConversionConfig(&hdcmipp, DCMIPP_PIPE1, &cc) != HAL_OK) Error_Handler();
-  if (HAL_DCMIPP_PIPE_EnableISPColorConversion(&hdcmipp, DCMIPP_PIPE1) != HAL_OK) Error_Handler();
+  /* YUV-конверсия должна быть в блоке YUVConv, а не в ISP ColorConv.
+     Иначе ISP-выход становится YUV, и DCMIPP pipe2 (RGB565 для LCD)
+     пакует YUV как RGB — белый становится зелёным, чёрный фиолетовым. */
+  #define N10(val) (((val) ^ 0x7FF) + 1)
 
-  /* ВАЖНО: гамма здесь пока НЕ включается.
-     В текущей схеме YUV-конверсия сделана в блоке ISP ColorConv, а гамма
-     стоит после него — она бы применялась к Y/U/V и давала фиолетовый оттенок.
-     Гамму можно включить, только если перенести конверсию в блок YUVConv
-     (HAL_DCMIPP_PIPE_SetYUVConversionConfig / EnableYUVConversion). */
+  DCMIPP_ColorConversionConfTypeDef yuv = {0};
+  yuv.ClampOutputSamples = ENABLE;
+  yuv.OutputSamplesType  = DCMIPP_CLAMP_YUV;
+  yuv.RR = N10(26);  yuv.RG = N10(87);  yuv.RB = 112;      yuv.RA = 128;
+  yuv.GR = 47;       yuv.GG = 157;      yuv.GB = 16;       yuv.GA = 16;
+  yuv.BR = 112;      yuv.BG = N10(102); yuv.BB = N10(10);  yuv.BA = 128;
+
+  if (HAL_DCMIPP_PIPE_SetYUVConversionConfig(&hdcmipp, DCMIPP_PIPE1, &yuv) != HAL_OK)
+  {
+    Error_Handler();
+  }
+  if (HAL_DCMIPP_PIPE_EnableYUVConversion(&hdcmipp, DCMIPP_PIPE1) != HAL_OK)
+  {
+    Error_Handler();
+  }
 
   /* Баланс белого: по-канальное усиление перед цветовой конверсией.
      Формат: gain = (1 << Shift) * Multiplier / 128, т.е. 128 = x1.0.

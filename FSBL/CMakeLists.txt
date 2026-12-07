@@ -62,12 +62,15 @@ target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/../Middlewares/Third_Party/VideoEncoder/inc
     ${CMAKE_CURRENT_SOURCE_DIR}/../Middlewares/Third_Party/VideoEncoder/source/common
     ${CMAKE_CURRENT_SOURCE_DIR}/../Middlewares/Third_Party/VideoEncoder/source/jpeg
+    ${CMAKE_CURRENT_SOURCE_DIR}/../Drivers/BSP/STM32N6570-DK
+    ${CMAKE_CURRENT_SOURCE_DIR}/../Drivers/BSP/Components/Common
 )
 
 # Add sources to executable
 target_sources(${CMAKE_PROJECT_NAME} PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/../bsp/hal/jpeg.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../bsp/hal/csi.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../bsp/hal/display.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../bsp/usb/cdc.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../bsp/usb/protocol.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../bsp/main.cpp
@@ -86,6 +89,10 @@ target_sources(${CMAKE_PROJECT_NAME} PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/../Middlewares/Third_Party/VideoEncoder/source/jpeg/EncJpegPutBits.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../Middlewares/Third_Party/VideoEncoder/source/jpeg/JpegEncApi.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../Drivers/STM32N6xx_HAL_Driver/Src/stm32n6xx_ll_venc.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/../Drivers/STM32N6xx_HAL_Driver/Src/stm32n6xx_hal_ltdc.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/../Drivers/STM32N6xx_HAL_Driver/Src/stm32n6xx_hal_ltdc_ex.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/../Drivers/STM32N6xx_HAL_Driver/Src/stm32n6xx_hal_dma2d.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/../Drivers/BSP/STM32N6570-DK/stm32n6570_discovery_lcd.c
 )
 
 # Link directories setup

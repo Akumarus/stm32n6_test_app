@@ -1,6 +1,7 @@
 #include "main.h"
 #include "cdc.hpp"
 #include "csi.hpp"
+#include "display.hpp"
 #include "gpio.h"
 #include "hpdma.h"
 #include "i2c.hpp"
@@ -150,9 +151,15 @@ extern "C" int main(void)
     if (!jpeg.Init(width, height, 82))
         Error_Handler();
 
-    Csi::StartCapture(Planes());
-
     SystemIsolation_Config();
+
+    if (!Display::Init())
+        Error_Handler();
+
+    if (!Csi::StartPreview(uint32_t(uintptr_t(Display::FrameBuffer())), Display::Width,
+                           Display::Height, 2592, 1944))
+        Error_Handler();
+    Csi::StartCapture(Planes());
 
     while (1) {
         ux_system_tasks_run();
@@ -164,6 +171,7 @@ extern "C" int main(void)
 
             OutputResolution res = Protocol::ResolveOutput(outputMode, sensorMode);
 
+            // Csi::StopPreview();
             Csi::StopStream();
             imx335.SetStream(false);
             imx335.SetMode(sensorMode, bitDepth);
@@ -174,14 +182,19 @@ extern "C" int main(void)
             if (!jpeg.Init(res.width, res.height, 82))
                 Error_Handler();
             imx335.SetStream(true);
+            // if (!Csi::StartPreview(uint32_t(uintptr_t(Display::FrameBuffer())), Display::Width,
+            //                        Display::Height, res.sensorWidth, res.sensorHeight))
+            //     Error_Handler();
             Csi::StartCapture(Planes());
         }
 
         if (Csi::IsReady() && !protocol.IsSending()) {
             uint8_t *y = rawImage;
-            uint8_t *u = y + rawImageYLen;
-            uint8_t *v = u + rawImageCLen;
-            uint32_t len = jpeg.Encode(y, u, v, jpgImage, jpgImageLen);
+            uint8_t *plane1 = y + rawImageYLen;
+            uint8_t *plane2 = plane1 + rawImageCLen;
+
+            /* DCMIPP YUV420_3 = YV12 (Y, V, U), а VENC ждёт Cb=U, Cr=V. */
+            uint32_t len = jpeg.Encode(y, plane2, plane1, jpgImage, jpgImageLen);
             Csi::StartCapture(Planes());
             if (len) {
                 protocol.StartJpegFrame(jpgImage, len, uint16_t(width), uint16_t(height));

@@ -29,6 +29,71 @@ bool Csi::StopStream()
     return (res == HAL_OK) ? true : false;
 }
 
+bool Csi::StartPreview(uint32_t addr, uint32_t outW, uint32_t outH,
+                       uint32_t inW, uint32_t inH)
+{
+    static bool shareEnabled = false;
+
+    if (!shareEnabled) {
+        if (HAL_DCMIPP_PIPE_CSI_EnableShare(&hdcmipp, DCMIPP_PIPE2) != HAL_OK)
+            return false;
+        shareEnabled = true;
+    }
+
+    /* Кроп по вертикали под соотношение сторон 800x480. */
+    uint32_t cropH = uint32_t((uint64_t(inW) * outH + outW / 2u) / outW);
+    cropH = (cropH + 1u) & ~1u;
+    if (cropH > inH)
+        cropH = inH;
+    uint32_t cropStart = ((inH - cropH) / 2u) & ~1u;
+
+    if (cropH == inH) {
+        (void)HAL_DCMIPP_PIPE_DisableCrop(&hdcmipp, DCMIPP_PIPE2);
+    } else {
+        DCMIPP_CropConfTypeDef c = {};
+        c.HStart = 0;
+        c.VStart = cropStart;
+        c.HSize = inW;
+        c.VSize = cropH;
+        c.PipeArea = DCMIPP_POSITIVE_AREA;
+        if (HAL_DCMIPP_PIPE_SetCropConfig(&hdcmipp, DCMIPP_PIPE2, &c) != HAL_OK)
+            return false;
+        if (HAL_DCMIPP_PIPE_EnableCrop(&hdcmipp, DCMIPP_PIPE2) != HAL_OK)
+            return false;
+    }
+
+    DCMIPP_PipeConfTypeDef p = {};
+    p.FrameRate = DCMIPP_FRAME_RATE_ALL;
+    p.PixelPackerFormat = DCMIPP_PIXEL_PACKER_FORMAT_RGB565_1;
+    p.PixelPipePitch = outW * 2u;
+    if (HAL_DCMIPP_PIPE_SetConfig(&hdcmipp, DCMIPP_PIPE2, &p) != HAL_OK)
+        return false;
+
+    DCMIPP_DownsizeTypeDef d = {};
+    d.HRatio = uint32_t((float(inW) / float(outW)) * 8192.F);
+    d.VRatio = uint32_t((float(cropH) / float(outH)) * 8192.F);
+    d.HSize = outW;
+    d.VSize = outH;
+    d.HDivFactor = uint32_t(std::floor((1024.F * 8192.F - 1.F) / float(d.HRatio)));
+    d.VDivFactor = uint32_t(std::floor((1024.F * 8192.F - 1.F) / float(d.VRatio)));
+    if (HAL_DCMIPP_PIPE_SetDownsizeConfig(&hdcmipp, DCMIPP_PIPE2, &d) != HAL_OK)
+        return false;
+    if (HAL_DCMIPP_PIPE_EnableDownsize(&hdcmipp, DCMIPP_PIPE2) != HAL_OK)
+        return false;
+
+    if (HAL_DCMIPP_PIPE_SetMemoryAddress(&hdcmipp, DCMIPP_PIPE2, DCMIPP_MEMORY_ADDRESS_0, addr) !=
+        HAL_OK)
+        return false;
+
+    return HAL_DCMIPP_CSI_PIPE_Start(&hdcmipp, DCMIPP_PIPE2, DCMIPP_VIRTUAL_CHANNEL1, addr,
+                                     DCMIPP_MODE_CONTINUOUS) == HAL_OK;
+}
+
+bool Csi::StopPreview()
+{
+    return HAL_DCMIPP_CSI_PIPE_Stop(&hdcmipp, DCMIPP_PIPE2, DCMIPP_VIRTUAL_CHANNEL1) == HAL_OK;
+}
+
 bool Csi::SetVideoMode(uint32_t outW, uint32_t outH,
                        uint32_t inW, uint32_t inH,
                        uint32_t cropVStart, uint32_t cropVSize)
