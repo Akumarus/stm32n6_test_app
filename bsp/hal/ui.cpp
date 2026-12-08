@@ -1,12 +1,13 @@
 #include "ui.hpp"
 #include "display.hpp"
-#include "p_ltdc.hpp"
 #include <cstring>
 
 namespace {
 
-constexpr uint32_t Width = Display::OverlayWidth;
-constexpr uint32_t Height = Display::OverlayHeight;
+constexpr uint32_t OsdWidth = Display::OverlayWidth;
+constexpr uint32_t OsdHeight = Display::OverlayHeight;
+
+alignas(4) uint16_t overlayBuffer[OsdWidth * OsdHeight];
 
 constexpr uint16_t Rgb565(uint8_t r, uint8_t g, uint8_t b)
 {
@@ -75,8 +76,8 @@ void DrawGlyph(uint16_t *buf, int32_t x, int32_t y, char c, uint16_t color)
                 for (uint32_t dx = 0; dx < Scale; ++dx) {
                     const int32_t px = x + int32_t(col * Scale + dx);
                     const int32_t py = y + int32_t(row * Scale + dy);
-                    if (px >= 0 && px < int32_t(Width) && py >= 0 && py < int32_t(Height))
-                        buf[uint32_t(py) * Width + uint32_t(px)] = color;
+                    if (px >= 0 && px < int32_t(OsdWidth) && py >= 0 && py < int32_t(OsdHeight))
+                        buf[uint32_t(py) * OsdWidth + uint32_t(px)] = color;
                 }
             }
         }
@@ -113,40 +114,39 @@ void DrawNumber(uint16_t *buf, int32_t rightX, int32_t y, uint32_t value, uint16
 
 void DrawBorder(uint16_t *buf)
 {
-    for (uint32_t x = 0; x < Width; ++x) {
+    for (uint32_t x = 0; x < OsdWidth; ++x) {
         buf[x] = ColorBorder;
-        buf[(Height - 1u) * Width + x] = ColorBorder;
+        buf[(OsdHeight - 1u) * OsdWidth + x] = ColorBorder;
     }
-    for (uint32_t y = 0; y < Height; ++y) {
-        buf[y * Width] = ColorBorder;
-        buf[y * Width + Width - 1u] = ColorBorder;
+    for (uint32_t y = 0; y < OsdHeight; ++y) {
+        buf[y * OsdWidth] = ColorBorder;
+        buf[y * OsdWidth + OsdWidth - 1u] = ColorBorder;
     }
 }
 
 void Render(uint16_t *buf, uint32_t displayFps, uint32_t sensorFps, uint32_t encodedFps)
 {
-    memset(buf, 0, Width * Height * sizeof(uint16_t));
+    memset(buf, 0, Display::OverlayBufferBytes);
     DrawBorder(buf);
 
     DrawText(buf, 12, 4, "FPS", ColorBorder);
 
     DrawText(buf, 12, 28, "LCD", ColorLabel);
-    DrawNumber(buf, int32_t(Width) - 12, 28, displayFps, ColorDisplay);
+    DrawNumber(buf, int32_t(OsdWidth) - 12, 28, displayFps, ColorDisplay);
 
     DrawText(buf, 12, 56, "CAM", ColorLabel);
-    DrawNumber(buf, int32_t(Width) - 12, 56, sensorFps, ColorSensor);
+    DrawNumber(buf, int32_t(OsdWidth) - 12, 56, sensorFps, ColorSensor);
 
     DrawText(buf, 12, 84, "ENC", ColorLabel);
-    DrawNumber(buf, int32_t(Width) - 12, 84, encodedFps, ColorEncoded);
+    DrawNumber(buf, int32_t(OsdWidth) - 12, 84, encodedFps, ColorEncoded);
 }
 
 } // namespace
 
 bool Ui::Init()
 {
-    uint16_t *front = reinterpret_cast<uint16_t *>(Display::OverlayBuffer(0));
-    Render(front, 0, 0, 0);
-    return PLtdc::SetLayerAddress(1, uint32_t(uintptr_t(front)), false) && PLtdc::Reload();
+    Render(overlayBuffer, 0, 0, 0);
+    return Display::UpdateOverlay(overlayBuffer);
 }
 
 void Ui::Update(uint32_t displayFps, uint32_t sensorFps, uint32_t encodedFps)
@@ -154,22 +154,16 @@ void Ui::Update(uint32_t displayFps, uint32_t sensorFps, uint32_t encodedFps)
     static uint32_t lastDisplay = 0xFFFFFFFFu;
     static uint32_t lastSensor = 0xFFFFFFFFu;
     static uint32_t lastEncoded = 0xFFFFFFFFu;
-    static uint32_t frontIndex = 0;
 
     if (displayFps == lastDisplay && sensorFps == lastSensor && encodedFps == lastEncoded)
+        return;
+
+    Render(overlayBuffer, displayFps, sensorFps, encodedFps);
+
+    if (!Display::UpdateOverlay(overlayBuffer))
         return;
 
     lastDisplay = displayFps;
     lastSensor = sensorFps;
     lastEncoded = encodedFps;
-
-    const uint32_t backIndex = frontIndex ^ 1u;
-    uint16_t *back = reinterpret_cast<uint16_t *>(Display::OverlayBuffer(backIndex));
-
-    Render(back, displayFps, sensorFps, encodedFps);
-
-    PLtdc::SetLayerAddress(1, uint32_t(uintptr_t(back)), false);
-    PLtdc::Reload();
-
-    frontIndex = backIndex;
 }

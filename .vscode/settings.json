@@ -5,6 +5,7 @@
         "--compile-commands-dir=${workspaceFolder}/FSBL/build",
         "--query-driver=/usr/bin/arm-none-eabi-*"
     ],
+    "editor.inlayHints.enabled": "off",
     "editor.formatOnSave": true,
     "editor.formatOnPaste": true,
     "editor.formatOnType": true,

@@ -7,33 +7,44 @@
 /* Прямая настройка LTDC без BSP. Слой 0 — видео, слой 1 — OSD. */
 class PLtdc {
   public:
-    static bool Init(uint32_t width, uint32_t height, uint32_t format, uint32_t address)
+    struct Layer {
+        uint32_t index;
+        uint32_t x;
+        uint32_t y;
+        uint32_t width;
+        uint32_t height;
+        void *buffer;
+    };
+
+    static bool Init(uint32_t format, uint32_t maxWidth, uint32_t maxHeight)
     {
+        format_ = format;
+
         RETURN_IF_FALSE(InitDma2D());
         RETURN_IF_FALSE(InitGpio());
         RETURN_IF_FALSE(InitClock());
-        RETURN_IF_FALSE(InitHardware(width, height));
-        RETURN_IF_FALSE(ConfigLayer(0, 0, 0, width, height, format, address));
+        RETURN_IF_FALSE(InitHardware(maxWidth, maxHeight));
         RETURN_IF_FALSE(Enable());
+
         return true;
     }
 
-    /* Настраивает слой 1 (foreground) как OSD-окно поверх видео. */
-    static bool InitOverlay(uint32_t x, uint32_t y, uint32_t width, uint32_t height, uint32_t format,
-                            uint32_t address)
+    static bool InitForeground(const Layer &layer)
     {
-        RETURN_IF_FALSE(ConfigLayer(1, x, y, width, height, format, address));
-        RETURN_IF_FALSE(HAL_LTDC_ConfigBlendingOrder(&ltdc, LTDC_BLENDING_ORDER_FOREGROUND, 1) ==
-                        HAL_OK);
-        RETURN_IF_FALSE(HAL_LTDC_ConfigBlendingOrder(&ltdc, LTDC_BLENDING_ORDER_BACKGROUND, 0) ==
-                        HAL_OK);
-        RETURN_IF_FALSE(Reload());
+        RETURN_IF_FALSE(ConfigLayer(layer, LTDC_BLENDING_ORDER_FOREGROUND));
         return true;
     }
 
-    /* Меняет адрес кадра слоя. reload=false — применить позже через Reload(). */
-    static bool SetLayerAddress(uint32_t layerIdx, uint32_t address, bool reload)
+    static bool InitBackground(const Layer &layer)
     {
+        RETURN_IF_FALSE(ConfigLayer(layer, LTDC_BLENDING_ORDER_BACKGROUND));
+        return true;
+    }
+
+    /* Меняет адрес кадра слоя. reload=false — применить позже через ReloadLayer(). */
+    static bool SetLayerAddress(uint32_t layerIdx, void *buffer, bool reload)
+    {
+        const uint32_t address = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(buffer));
         if (reload)
             RETURN_IF_FALSE(HAL_LTDC_SetAddress(&ltdc, address, layerIdx) == HAL_OK);
         else
@@ -41,8 +52,11 @@ class PLtdc {
         return true;
     }
 
-    /* Перезагрузка конфигурации слоёв по вертикальному гашению. */
-    static bool Reload() { return HAL_LTDC_Reload(&ltdc, LTDC_RELOAD_VERTICAL_BLANKING) == HAL_OK; }
+    /* Применяет конфигурацию конкретного слоя по вертикальному гашению. */
+    static bool ReloadLayer(uint32_t layerIdx)
+    {
+        return HAL_LTDC_ReloadLayer(&ltdc, LTDC_RELOAD_VERTICAL_BLANKING, layerIdx) == HAL_OK;
+    }
 
   private:
     static constexpr uint32_t Hsync = 4;
@@ -53,6 +67,7 @@ class PLtdc {
     static constexpr uint32_t Vfp = 4;
 
     static inline LTDC_HandleTypeDef ltdc = {0};
+    static inline uint32_t format_ = 0;
 
     static bool InitDma2D(void)
     {
@@ -173,27 +188,27 @@ class PLtdc {
         return true;
     }
 
-    static bool ConfigLayer(uint32_t layerIdx, uint32_t x, uint32_t y, uint32_t width,
-                            uint32_t height, uint32_t format, uint32_t address)
+    static bool ConfigLayer(const Layer &layer, uint32_t order)
     {
-        LTDC_LayerCfgTypeDef layer = {0};
-        layer.WindowX0 = x;
-        layer.WindowX1 = x + width;
-        layer.WindowY0 = y;
-        layer.WindowY1 = y + height;
-        layer.PixelFormat = format;
-        layer.Alpha = LTDC_LxCACR_CONSTA;
-        layer.Alpha0 = 0;
-        layer.BlendingFactor1 = LTDC_BLENDING_FACTOR1_PAxCA;
-        layer.BlendingFactor2 = LTDC_BLENDING_FACTOR2_PAxCA;
-        layer.FBStartAdress = address;
-        layer.ImageWidth = width;
-        layer.ImageHeight = height;
-        layer.Backcolor.Blue = 0;
-        layer.Backcolor.Green = 0;
-        layer.Backcolor.Red = 0;
-        RETURN_IF_FALSE(HAL_LTDC_ConfigLayer(&ltdc, &layer, layerIdx) == HAL_OK);
+        LTDC_LayerCfgTypeDef cfg = {0};
+        cfg.WindowX0 = layer.x;
+        cfg.WindowX1 = layer.x + layer.width;
+        cfg.WindowY0 = layer.y;
+        cfg.WindowY1 = layer.y + layer.height;
+        cfg.PixelFormat = format_;
+        cfg.Alpha = LTDC_LxCACR_CONSTA;
+        cfg.Alpha0 = 0;
+        cfg.BlendingFactor1 = LTDC_BLENDING_FACTOR1_PAxCA;
+        cfg.BlendingFactor2 = LTDC_BLENDING_FACTOR2_PAxCA;
+        cfg.FBStartAdress = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(layer.buffer));
+        cfg.ImageWidth = layer.width;
+        cfg.ImageHeight = layer.height;
+        cfg.Backcolor.Blue = 0;
+        cfg.Backcolor.Green = 0;
+        cfg.Backcolor.Red = 0;
 
+        RETURN_IF_FALSE(HAL_LTDC_ConfigLayer(&ltdc, &cfg, layer.index) == HAL_OK);
+        RETURN_IF_FALSE(HAL_LTDC_ConfigBlendingOrder(&ltdc, order, layer.index) == HAL_OK);
         return true;
     }
 
