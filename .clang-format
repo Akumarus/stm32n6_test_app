@@ -3,6 +3,7 @@ TabWidth: 4
 UseTab: Never
 ColumnLimit: 100
 IndentCaseLabels: true
+BreakTemplateDeclarations: Yes
 AllowShortCaseLabelsOnASingleLine: true
 BreakBeforeBraces: Custom
 BraceWrapping:

@@ -6,12 +6,12 @@
 #include "hpdma.h"
 #include "i2c.hpp"
 #include "imx335.hpp"
+#include "isp.hpp"
 #include "jpeg.hpp"
 #include "protocol.hpp"
 #include "psram.hpp"
 #include "sccb.hpp"
 #include "ui.hpp"
-#include "xspi.h"
 
 /* Разрешение */
 static uint32_t width = 640;
@@ -131,9 +131,23 @@ extern "C" int main(void)
 
     static Psram psram;
     psram.Init();
+    I2c1::Init();
     Cdc::Init();
     Csi::Init();
-    I2c1::Init();
+
+    static Isp isp(DCMIPP, DCMIPP_PIPE1);
+    Isp::Config ispConfig{};
+    ispConfig.width = 1920;
+    ispConfig.height = 1080;
+    ispConfig.inp = Isp::Inp::Rggb;
+    ispConfig.out = Isp::Out::Yuv420;
+    ispConfig.bits = 10;
+    isp.configDemosaicing(&ispConfig);
+    isp.enableDemosaicing();
+    isp.configExposure(&ispConfig);
+    isp.enableExposure();
+    isp.configRgb2Yuv();
+    isp.enableRgb2Yuv();
 
     /* Инициализация камеры imx335 */
     static Sccb<I2c1> sccb;

@@ -100,59 +100,6 @@ void MX_DCMIPP_Init(void)
   }
   /* USER CODE BEGIN DCMIPP_Init 2 */
 
-  /* Демозаика RAW Bayer -> RGB (если цвета перепутаны, поменяйте RawBayerType).
-     Ненулевые strength уменьшают цветные артефакты на контрастных краях. */
-  DCMIPP_RawBayer2RGBConfTypeDef bay = {0};
-  bay.RawBayerType  = DCMIPP_RAWBAYER_RGGB;
-  bay.VLineStrength = DCMIPP_RAWBAYER_ALGO_STRENGTH_8;
-  bay.HLineStrength = DCMIPP_RAWBAYER_ALGO_STRENGTH_8;
-  bay.PeakStrength  = DCMIPP_RAWBAYER_ALGO_STRENGTH_4;
-  bay.EdgeStrength  = DCMIPP_RAWBAYER_ALGO_STRENGTH_16;
-  if (HAL_DCMIPP_PIPE_SetISPRawBayer2RGBConfig(&hdcmipp, DCMIPP_PIPE1, &bay) != HAL_OK)
-  {
-    Error_Handler();
-  }
-  if (HAL_DCMIPP_PIPE_EnableISPRawBayer2RGB(&hdcmipp, DCMIPP_PIPE1) != HAL_OK)
-  {
-    Error_Handler();
-  }
-
-  /* YUV-конверсия должна быть в блоке YUVConv, а не в ISP ColorConv.
-     Иначе ISP-выход становится YUV, и DCMIPP pipe2 (RGB565 для LCD)
-     пакует YUV как RGB — белый становится зелёным, чёрный фиолетовым. */
-  #define N10(val) (((val) ^ 0x7FF) + 1)
-
-  DCMIPP_ColorConversionConfTypeDef yuv = {0};
-  yuv.ClampOutputSamples = ENABLE;
-  yuv.OutputSamplesType  = DCMIPP_CLAMP_YUV;
-  yuv.RR = N10(26);  yuv.RG = N10(87);  yuv.RB = 112;      yuv.RA = 128;
-  yuv.GR = 47;       yuv.GG = 157;      yuv.GB = 16;       yuv.GA = 16;
-  yuv.BR = 112;      yuv.BG = N10(102); yuv.BB = N10(10);  yuv.BA = 128;
-
-  if (HAL_DCMIPP_PIPE_SetYUVConversionConfig(&hdcmipp, DCMIPP_PIPE1, &yuv) != HAL_OK)
-  {
-    Error_Handler();
-  }
-  if (HAL_DCMIPP_PIPE_EnableYUVConversion(&hdcmipp, DCMIPP_PIPE1) != HAL_OK)
-  {
-    Error_Handler();
-  }
-
-  /* Баланс белого: по-канальное усиление перед цветовой конверсией.
-     Формат: gain = (1 << Shift) * Multiplier / 128, т.е. 128 = x1.0.
-     Стартуем с x1.0 — конкретные усиления приходят с хоста. */
-  DCMIPP_ExposureConfTypeDef wb = {0};
-  wb.ShiftRed = 0;   wb.MultiplierRed = 128;
-  wb.ShiftGreen = 0; wb.MultiplierGreen = 128;
-  wb.ShiftBlue = 0;  wb.MultiplierBlue = 128;
-  if (HAL_DCMIPP_PIPE_SetISPExposureConfig(&hdcmipp, DCMIPP_PIPE1, &wb) != HAL_OK) Error_Handler();
-  if (HAL_DCMIPP_PIPE_EnableISPExposure(&hdcmipp, DCMIPP_PIPE1) != HAL_OK) Error_Handler();
-
-  /* Уменьшение 2592x1944 -> 640x480 */
-  if (dcmipp_downsize(&hdcmipp, DCMIPP_PIPE1, CAM_W, CAM_H, OUT_W, OUT_H) != HAL_OK)
-  {
-    Error_Handler();
-  }
   /* USER CODE END DCMIPP_Init 2 */
 
 }

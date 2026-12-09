@@ -73,6 +73,7 @@ target_sources(${CMAKE_PROJECT_NAME} PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/../bsp/hal/csi.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../bsp/hal/display.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../bsp/hal/ui.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../bsp/hal/stm32/isp.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../bsp/usb/cdc.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../bsp/usb/protocol.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../bsp/main.cpp
