@@ -29,8 +29,7 @@ bool Csi::StopStream()
     return (res == HAL_OK) ? true : false;
 }
 
-bool Csi::StartPreview(uint32_t addr, uint32_t outW, uint32_t outH,
-                       uint32_t inW, uint32_t inH)
+bool Csi::StartPreview(uint32_t addr, uint32_t outW, uint32_t outH, uint32_t inW, uint32_t inH)
 {
     static bool shareEnabled = false;
 
@@ -94,8 +93,7 @@ bool Csi::StopPreview()
     return HAL_DCMIPP_CSI_PIPE_Stop(&hdcmipp, DCMIPP_PIPE2, DCMIPP_VIRTUAL_CHANNEL1) == HAL_OK;
 }
 
-bool Csi::SetVideoMode(uint32_t outW, uint32_t outH,
-                       uint32_t inW, uint32_t inH,
+bool Csi::SetVideoMode(uint32_t outW, uint32_t outH, uint32_t inW, uint32_t inH,
                        uint32_t cropVStart, uint32_t cropVSize)
 {
     if (outW == 0 || outH == 0 || inW == 0 || inH == 0)
@@ -148,37 +146,6 @@ bool Csi::SetBitDepth(uint8_t bits)
 
     uint32_t fmt = (bits == 12) ? DCMIPP_CSI_DT_BPP12 : DCMIPP_CSI_DT_BPP10;
     return HAL_DCMIPP_CSI_SetVCConfig(&hdcmipp, 0, fmt) == HAL_OK;
-}
-
-namespace {
-/* Усиление в тысячных долях -> Shift/Multiplier DCMIPP (128 = x1.0). */
-void GainToShiftMult(uint32_t milli, uint8_t &shift, uint8_t &mult)
-{
-    if (milli < 100)
-        milli = 100;
-    if (milli > 8000)
-        milli = 8000;
-
-    uint32_t v = (milli * 128u + 500u) / 1000u;
-    shift = 0;
-    while (v > 255u) {
-        v = (v + 1u) / 2u;
-        shift++;
-    }
-    mult = uint8_t(v);
-}
-} // namespace
-
-bool Csi::SetWhiteBalance(uint32_t rMilli, uint32_t gMilli, uint32_t bMilli)
-{
-    DCMIPP_ExposureConfTypeDef cfg = {};
-    GainToShiftMult(rMilli, cfg.ShiftRed, cfg.MultiplierRed);
-    GainToShiftMult(gMilli, cfg.ShiftGreen, cfg.MultiplierGreen);
-    GainToShiftMult(bMilli, cfg.ShiftBlue, cfg.MultiplierBlue);
-
-    if (HAL_DCMIPP_PIPE_SetISPExposureConfig(&hdcmipp, DCMIPP_PIPE1, &cfg) != HAL_OK)
-        return false;
-    return HAL_DCMIPP_PIPE_EnableISPExposure(&hdcmipp, DCMIPP_PIPE1) == HAL_OK;
 }
 
 extern "C" {

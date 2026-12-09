@@ -9,9 +9,9 @@ class Isp final : public IspBase<Isp> {
     constexpr Isp(DCMIPP_TypeDef *dcmipp, uint32_t pipe) : dcmipp(dcmipp), pipe(pipe) {}
 
   private:
-    bool configExposureImpl(Config *config);
-    bool enableExposureImpl();
-    bool disableExposureImpl();
+    bool configWhiteBalanceImpl(Config *config);
+    bool enableWhiteBalanceImpl();
+    bool disableWhiteBalanceImpl();
 
     bool configDemosaicingImpl(Config *config);
     bool enableDemosaicingImpl();
@@ -24,7 +24,9 @@ class Isp final : public IspBase<Isp> {
     bool setGammaImpl(bool on);
     bool setCcmImpl();
 
+    static ShiftMult gain2ShiftMult(uint32_t milli);
     static uint32_t toHalRgb(Inp inp);
+
     DCMIPP_TypeDef *dcmipp;
     uint32_t pipe;
 };

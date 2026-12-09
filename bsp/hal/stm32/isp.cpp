@@ -62,27 +62,32 @@ bool Isp::disableRgb2YuvImpl()
     return true;
 }
 
-bool Isp::configExposureImpl(Config *config)
+bool Isp::configWhiteBalanceImpl(Config *config)
 {
-    DCMIPP_ExposureConfTypeDef wb = {0};
-    wb.ShiftRed = 0;
-    wb.MultiplierRed = 128;
-    wb.ShiftGreen = 0;
-    wb.MultiplierGreen = 128;
-    wb.ShiftBlue = 0;
-    wb.MultiplierBlue = 128;
-    RETURN_IF_FALSE(HAL_DCMIPP_PIPE_SetISPExposureConfig(&hdcmipp, DCMIPP_PIPE1, &wb) == HAL_OK);
+    DCMIPP_ExposureConfTypeDef wb{};
 
+    const auto [shiftRed, multRed] = gain2ShiftMult(config->wb.red);
+    const auto [shiftGreen, multGreen] = gain2ShiftMult(config->wb.green);
+    const auto [shiftBlue, multBlue] = gain2ShiftMult(config->wb.blue);
+
+    wb.ShiftRed = shiftRed;
+    wb.MultiplierRed = multRed;
+    wb.ShiftGreen = shiftGreen;
+    wb.MultiplierGreen = multGreen;
+    wb.ShiftBlue = shiftBlue;
+    wb.MultiplierBlue = multBlue;
+
+    RETURN_IF_FALSE(HAL_DCMIPP_PIPE_SetISPExposureConfig(&hdcmipp, DCMIPP_PIPE1, &wb) == HAL_OK);
     return true;
 }
 
-bool Isp::enableExposureImpl()
+bool Isp::enableWhiteBalanceImpl()
 {
     RETURN_IF_FALSE(HAL_DCMIPP_PIPE_EnableISPExposure(&hdcmipp, DCMIPP_PIPE1) != HAL_OK);
     return true;
 }
 
-bool Isp::disableExposureImpl()
+bool Isp::disableWhiteBalanceImpl()
 {
     RETURN_IF_FALSE(HAL_DCMIPP_PIPE_DisableISPExposure(&hdcmipp, DCMIPP_PIPE1) != HAL_OK);
     return true;
@@ -97,4 +102,23 @@ uint32_t Isp::toHalRgb(Isp::Inp inp)
         case Isp::Inp::Bggr: return DCMIPP_RAWBAYER_BGGR;
     }
     return DCMIPP_RAWBAYER_RGGB;
+}
+
+Isp::ShiftMult Isp::gain2ShiftMult(uint32_t milli)
+{
+    if (milli < 100u) {
+        milli = 100u;
+    }
+
+    if (milli > 8000u) {
+        milli = 8000u;
+    }
+
+    uint32_t v = (milli * 128u + 500u) / 1000u;
+    uint8_t shift = 0;
+    while (v > 255u) {
+        v = (v + 1u) / 2u;
+        shift++;
+    }
+    return {shift, static_cast<uint8_t>(v)};
 }

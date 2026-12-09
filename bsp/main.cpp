@@ -75,7 +75,7 @@ static uint8_t outputMode = 0;
    пока идёт отправка кадра. */
 class CameraCommandHandler : public ProtocolHandler {
   public:
-    explicit CameraCommandHandler(Imx335 &cam) : cam_(cam) {}
+    explicit CameraCommandHandler(Imx335 &cam, Isp &isp) : cam_(cam), isp_(isp) {}
 
     void OnExposure(uint32_t us) override { cam_.SetExposure(us); }
 
@@ -88,7 +88,12 @@ class CameraCommandHandler : public ProtocolHandler {
 
     void OnWhiteBalance(uint32_t rMilli, uint32_t gMilli, uint32_t bMilli) override
     {
-        Csi::SetWhiteBalance(rMilli, gMilli, bMilli);
+        // Csi::SetWhiteBalance(rMilli, gMilli, bMilli);
+        Isp::Config ispConfig = {};
+        ispConfig.wb.red = rMilli;
+        ispConfig.wb.green = gMilli;
+        ispConfig.wb.blue = bMilli;
+        isp_.configWhiteBalance(&ispConfig);
     }
 
     void OnSensorMode(uint8_t mode) override { pendingSensorMode_ = mode; }
@@ -115,6 +120,7 @@ class CameraCommandHandler : public ProtocolHandler {
 
   private:
     Imx335 &cam_;
+    Isp &isp_;
     int pendingSensorMode_ = -1;
     int pendingBitDepth_ = -1;
     int pendingOutputMode_ = -1;
@@ -141,11 +147,14 @@ extern "C" int main(void)
     ispConfig.height = 1080;
     ispConfig.inp = Isp::Inp::Rggb;
     ispConfig.out = Isp::Out::Yuv420;
+    ispConfig.wb.red = 1930;
+    ispConfig.wb.green = 1000;
+    ispConfig.wb.blue = 1780;
     ispConfig.bits = 10;
     isp.configDemosaicing(&ispConfig);
     isp.enableDemosaicing();
-    isp.configExposure(&ispConfig);
-    isp.enableExposure();
+    isp.configWhiteBalance(&ispConfig);
+    isp.enableWhiteBalance();
     isp.configRgb2Yuv();
     isp.enableRgb2Yuv();
 
@@ -156,7 +165,7 @@ extern "C" int main(void)
     imx335.SetExposure(30000);
     imx335.SetStream(true);
 
-    static CameraCommandHandler commands(imx335);
+    static CameraCommandHandler commands(imx335, isp);
     static Protocol protocol;
 
     static Jpeg jpeg;
