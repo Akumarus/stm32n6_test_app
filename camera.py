@@ -19,6 +19,8 @@
     "set-sensor-mode-<0|1>"         — 0 = 2592x1944, 1 = 1312x972 (binning)
     "set-output-mode-<0..3>"        — выходное разрешение
     "set-bit-depth-<10|12>"         — битность сенсора
+    "set-video-format-<0|1>"        — 0 = RGB565 (VENC делает RGB→YUV),
+                                      1 = YUV420 (DCMIPP делает RGB→YUV)
 
 В списке портов показываются только ACM/USB устройства:
 ttyACM*, ttyUSB*, usbmodem*, usbserial*, COM* с USB VID/PID.
@@ -796,10 +798,11 @@ class App(QtWidgets.QMainWindow):
         bpr_bar.addWidget(self.bpr_enable)
 
         self.bpr_auto = QtWidgets.QCheckBox("Авто BPR")
-        self.bpr_auto.setChecked(True)
+        self.bpr_auto.setChecked(False)
         self.bpr_auto.setToolTip(
-            "Программная петля по BADCNT: слишком много исправлений — уменьшить "
-            "STRENGTH, слишком мало — увеличить. Порог зависит от gain")
+            "Программная петля по BADCNT. По умолчанию выключена, чтобы "
+            "агрессивный BPR не «исправлял» тонкие светлые линии и края. "
+            "STRENGTH растёт только если BADCNT действительно больше нуля")
         self.bpr_auto.toggled.connect(self._bpr_auto_changed)
         bpr_bar.addWidget(self.bpr_auto)
 
@@ -809,7 +812,7 @@ class App(QtWidgets.QMainWindow):
         self.bpr_strength.setValue(0)
         self.bpr_strength.setFixedWidth(60)
         self.bpr_strength.setToolTip("0 = высокая терпимость, 7 = агрессивно")
-        self.bpr_strength.setEnabled(False)
+        self.bpr_strength.setEnabled(True)
         self.bpr_strength.valueChanged.connect(self._bpr_strength_changed)
         bpr_bar.addWidget(self.bpr_strength)
 
@@ -894,6 +897,19 @@ class App(QtWidgets.QMainWindow):
         self.bit_depth_cb.setToolTip("Битность сенсора (наружу всё равно JPEG 8 бит)")
         self.bit_depth_cb.currentIndexChanged.connect(self._bit_depth_changed)
         video_bar.addWidget(self.bit_depth_cb)
+
+        video_bar.addSpacing(16)
+        video_bar.addWidget(QtWidgets.QLabel("Формат:"))
+        self.video_format_cb = QtWidgets.QComboBox()
+        self.video_format_cb.addItem("RGB565 → VENC", 0)
+        self.video_format_cb.addItem("YUV420 → DCMIPP", 1)
+        self.video_format_cb.setFixedWidth(190)
+        self.video_format_cb.setToolTip(
+            "RGB565: DCMIPP отдаёт RGB, VENC сам делает RGB→YUV (полный диапазон). "
+            "YUV420: DCMIPP делает RGB→YUV, VENC кодирует готовые плоскости "
+            "(ограниченный диапазон 16…235).")
+        self.video_format_cb.currentIndexChanged.connect(self._video_format_changed)
+        video_bar.addWidget(self.video_format_cb)
 
         video_bar.addStretch(1)
         root.addLayout(video_bar)
@@ -1361,6 +1377,24 @@ class App(QtWidgets.QMainWindow):
         if self.hdr_cb.isChecked():
             self._hdr_restart()
 
+    # ---------------- Формат кадра (RGB565 / YUV420) ----------------
+    def _send_video_format(self):
+        if self.reader is not None:
+            fmt = int(self.video_format_cb.currentData() or 0)
+            self.reader.send(f"set-video-format-{fmt}\n".encode("ascii"))
+
+    def _video_format_changed(self, _index):
+        self._ae_luma = None
+        self._ae_hi = None
+        self._ae_last = 0.0
+        self._ae_hold = AE_SETTLE_FRAMES
+        self._awb_last = 0.0
+        self._awb_hold = AWB_SETTLE_FRAMES
+        self._at_ready = False
+        self._send_video_format()
+        if self.hdr_cb.isChecked():
+            self._hdr_restart()
+
     # ---------------- Усиление ----------------
     def _ag_code(self):
         return max(AG_MIN_CODE,
@@ -1738,6 +1772,7 @@ class App(QtWidgets.QMainWindow):
         self._send_sensor_mode()
         self._send_output_res()
         self._send_bit_depth()
+        self._send_video_format()
         self._last_fid = None
         self._ae_luma = None
         self._ae_hi = None

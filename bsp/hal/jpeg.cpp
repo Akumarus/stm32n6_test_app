@@ -40,7 +40,7 @@ Jpeg::~Jpeg()
     }
 }
 
-bool Jpeg::Init(uint32_t w, uint32_t h, uint32_t quality)
+bool Jpeg::Init(uint32_t w, uint32_t h, uint32_t quality, VideoFormat fmt)
 {
     if (w == 0 || h == 0 || (w & 15u) != 0 || (h & 1u) != 0)
         return false;
@@ -53,6 +53,7 @@ bool Jpeg::Init(uint32_t w, uint32_t h, uint32_t quality)
 
     width = w;
     height = h;
+    format = fmt;
     lastError = 0;
 
     /* VENC должен быть доступен как secure/privileged до первого обращения. */
@@ -75,7 +76,8 @@ bool Jpeg::Init(uint32_t w, uint32_t h, uint32_t quality)
     cfg.inputHeight = h;
     cfg.codingWidth = w;
     cfg.codingHeight = h;
-    cfg.frameType = JPEGENC_YUV420_PLANAR;
+    cfg.frameType = (format == VideoFormat::Rgb565) ? JPEGENC_RGB565
+                                                     : JPEGENC_YUV420_PLANAR;
     cfg.codingType = JPEGENC_WHOLE_FRAME;
     cfg.codingMode = JPEGENC_420_MODE;
     cfg.rotation = JPEGENC_ROTATE_0;
@@ -110,8 +112,8 @@ bool Jpeg::Init(uint32_t w, uint32_t h, uint32_t quality)
 uint32_t Jpeg::Encode(const uint8_t *y, const uint8_t *cb, const uint8_t *cr, uint8_t *dst,
                       uint32_t outSize)
 {
-    if (instance == nullptr || y == nullptr || cb == nullptr || cr == nullptr || dst == nullptr ||
-        outSize < 1024u) {
+    if (instance == nullptr || format != VideoFormat::Yuv420 || y == nullptr || cb == nullptr ||
+        cr == nullptr || dst == nullptr || outSize < 1024u) {
         lastError = ~0u;
         return 0;
     }
@@ -125,6 +127,40 @@ uint32_t Jpeg::Encode(const uint8_t *y, const uint8_t *cb, const uint8_t *cr, ui
     in.pLum = y;
     in.pCb = cb;
     in.pCr = cr;
+    in.pOutBuf = dst;
+    in.busOutBuf = size_t(uintptr_t(dst));
+    in.outBufSize = outSize;
+
+    JpegEncRet ret;
+    do {
+        ret = JpegEncEncode(instance, &in, &outInfo, nullptr, nullptr);
+    } while (ret == JPEGENC_RESTART_INTERVAL);
+
+    if (ret != JPEGENC_FRAME_READY || outInfo.jfifSize == 0) {
+        lastError = uint32_t(ret);
+        return 0;
+    }
+
+    lastError = 0;
+    return outInfo.jfifSize;
+}
+
+uint32_t Jpeg::EncodeRgb(const uint8_t *rgb, uint8_t *dst, uint32_t outSize)
+{
+    if (instance == nullptr || format != VideoFormat::Rgb565 || rgb == nullptr || dst == nullptr ||
+        outSize < 1024u) {
+        lastError = ~0u;
+        return 0;
+    }
+
+    in = {};
+    in.frameHeader = 1;
+    in.busLum = size_t(uintptr_t(rgb));
+    in.busCb = size_t(uintptr_t(rgb));
+    in.busCr = size_t(uintptr_t(rgb));
+    in.pLum = rgb;
+    in.pCb = rgb;
+    in.pCr = rgb;
     in.pOutBuf = dst;
     in.busOutBuf = size_t(uintptr_t(dst));
     in.outBufSize = outSize;

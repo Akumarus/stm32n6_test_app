@@ -1,6 +1,7 @@
 #pragma once
 #include "dcmipp.h"
 #include "stm32n6xx_hal_dcmipp.h"
+#include "video_format.hpp"
 #include <cstdint>
 
 class Csi {
@@ -10,6 +11,7 @@ class Csi {
     static bool Init();
     static bool StartStream(uint32_t addr);
     static bool StartCapture(const DCMIPP_FullPlanarDstAddressTypeDef &a);
+    static bool StartCaptureRgb(uint32_t addr);
     static bool StartCaptureContinuous(const DCMIPP_FullPlanarDstAddressTypeDef &a);
     static bool StopStream();
 
@@ -18,10 +20,11 @@ class Csi {
                              uint32_t inW, uint32_t inH);
     static bool StopPreview();
 
-    /* Настройка выхода pipe1: crop по вертикали + downsize + pitch. */
+    /* Настройка выхода pipe1: crop по вертикали + downsize + pitch + формат. */
     static bool SetVideoMode(uint32_t outW, uint32_t outH,
                              uint32_t inW, uint32_t inH,
-                             uint32_t cropVStart, uint32_t cropVSize);
+                             uint32_t cropVStart, uint32_t cropVSize,
+                             VideoFormat format);
     /* 10 или 12 бит на входе CSI. */
     static bool SetBitDepth(uint8_t bits);
 

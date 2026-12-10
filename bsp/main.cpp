@@ -12,12 +12,14 @@
 #include "psram.hpp"
 #include "sccb.hpp"
 #include "ui.hpp"
+#include "video_format.hpp"
 
 /* Разрешение */
 static uint32_t width = 640;
 static uint32_t height = 480;
 
-/* Буферы YUV 4:2:0 во внешней PSRAM  */
+/* Буфер кадра во внешней PSRAM.
+   RGB565: 2 байта/пиксель; YUV420: Y + две хрома-плоскости. */
 static uint8_t *rawImage = (uint8_t *)0x90000000;
 static uint32_t rawImageYLen = width * height;
 static uint32_t rawImageCLen = rawImageYLen / 4;
@@ -25,6 +27,8 @@ static uint32_t rawImageCLen = rawImageYLen / 4;
 /* Стартовый адрес и размер jpg */
 static uint8_t *jpgImage = (uint8_t *)0x91000000;
 static uint32_t jpgImageLen = 4u * 1024u * 1024u;
+
+static VideoFormat videoFormat = VideoFormat::Rgb565;
 
 static void SetFrameSize(uint32_t w, uint32_t h)
 {
@@ -34,12 +38,44 @@ static void SetFrameSize(uint32_t w, uint32_t h)
     rawImageCLen = rawImageYLen / 4;
 }
 
+static uint32_t RawImageAddr()
+{
+    return uint32_t(uintptr_t(rawImage));
+}
+
+/* DCMIPP YUV420_3 = YV12: в памяти сначала Y, затем V, затем U.
+   HAL называет эти адреса UAddress/VAddress, поэтому порядок сохраняем
+   как в рабочем YUV-варианте, а при кодировании меняем Cb/Cr местами. */
 static DCMIPP_FullPlanarDstAddressTypeDef Planes()
 {
     uint8_t *y = rawImage;
-    uint8_t *u = y + rawImageYLen;
-    uint8_t *v = u + rawImageCLen;
-    return {(uint32_t)y, (uint32_t)u, (uint32_t)v};
+    uint8_t *v = y + rawImageYLen;
+    uint8_t *u = v + rawImageCLen;
+    return {uint32_t(uintptr_t(y)), uint32_t(uintptr_t(v)), uint32_t(uintptr_t(u))};
+}
+
+/* YUV-конверсия должна быть включена только для YUV420: в RGB565-режиме
+   DCMIPP отдаёт RGB, и VENC сам делает RGB→YUV. */
+static void ApplyVideoFormat(Isp &isp, VideoFormat format)
+{
+    if (format == VideoFormat::Rgb565) {
+        isp.disableRgb2Yuv();
+    } else {
+        isp.configRgb2Yuv();
+        isp.enableRgb2Yuv();
+    }
+}
+
+static bool StartVideoCapture(VideoFormat format)
+{
+    return (format == VideoFormat::Rgb565) ? Csi::StartCaptureRgb(RawImageAddr())
+                                           : Csi::StartCapture(Planes());
+}
+
+static bool StartVideoStream(VideoFormat format)
+{
+    return (format == VideoFormat::Rgb565) ? Csi::StartStream(RawImageAddr())
+                                           : Csi::StartCaptureContinuous(Planes());
 }
 
 /* VENC требует, чтобы входные и выходные буферы были в некэшируемой памяти:
@@ -146,12 +182,20 @@ class CameraCommandHandler : public ProtocolHandler {
 
     void OnBitDepth(uint8_t bits) override { pendingBitDepth_ = bits; }
 
-    bool HasPendingConfiguration() const
+    void OnVideoFormat(uint8_t format) override
     {
-        return pendingSensorMode_ >= 0 || pendingBitDepth_ >= 0 || pendingOutputMode_ >= 0;
+        if (format <= 1)
+            pendingVideoFormat_ = int(format);
     }
 
-    void ApplyPendingConfiguration(uint8_t &sensorMode, uint8_t &bitDepth, uint8_t &outputMode)
+    bool HasPendingConfiguration() const
+    {
+        return pendingSensorMode_ >= 0 || pendingBitDepth_ >= 0 || pendingOutputMode_ >= 0 ||
+               pendingVideoFormat_ >= 0;
+    }
+
+    void ApplyPendingConfiguration(uint8_t &sensorMode, uint8_t &bitDepth, uint8_t &outputMode,
+                                   VideoFormat &videoFormat)
     {
         if (pendingSensorMode_ >= 0)
             sensorMode = uint8_t(pendingSensorMode_);
@@ -159,7 +203,9 @@ class CameraCommandHandler : public ProtocolHandler {
             bitDepth = uint8_t(pendingBitDepth_);
         if (pendingOutputMode_ >= 0)
             outputMode = uint8_t(pendingOutputMode_);
-        pendingSensorMode_ = pendingBitDepth_ = pendingOutputMode_ = -1;
+        if (pendingVideoFormat_ >= 0)
+            videoFormat = VideoFormat(pendingVideoFormat_);
+        pendingSensorMode_ = pendingBitDepth_ = pendingOutputMode_ = pendingVideoFormat_ = -1;
     }
 
   private:
@@ -168,6 +214,7 @@ class CameraCommandHandler : public ProtocolHandler {
     int pendingSensorMode_ = -1;
     int pendingBitDepth_ = -1;
     int pendingOutputMode_ = -1;
+    int pendingVideoFormat_ = -1;
     bool pendingBlcCalibration_ = false;
     bool pendingBprStatus_ = false;
 };
@@ -192,7 +239,7 @@ extern "C" int main(void)
     ispConfig.width = 1920;
     ispConfig.height = 1080;
     ispConfig.inp = Isp::Inp::Rggb;
-    ispConfig.out = Isp::Out::Yuv420;
+    ispConfig.out = Isp::Out::Rgb565;
     ispConfig.wb.red = 1930;
     ispConfig.wb.green = 1000;
     ispConfig.wb.blue = 1780;
@@ -205,9 +252,8 @@ extern "C" int main(void)
     isp.enableBlackLevel();
     isp.configBadPixelRemoval(0);
     isp.enableBadPixelRemoval();
-    isp.setBadPixelAuto(true);
-    isp.configRgb2Yuv();
-    isp.enableRgb2Yuv();
+    isp.setBadPixelAuto(false);
+    ApplyVideoFormat(isp, videoFormat);
 
     /* Инициализация камеры imx335 */
     static Sccb<I2c1> sccb;
@@ -222,7 +268,9 @@ extern "C" int main(void)
     static Jpeg jpeg;
     SetFrameSize(640, 480);
 
-    if (!jpeg.Init(width, height, 82))
+    if (!Csi::SetVideoMode(width, height, 2592, 1944, 0, 1944, videoFormat))
+        Error_Handler();
+    if (!jpeg.Init(width, height, 82, videoFormat))
         Error_Handler();
 
     SystemIsolation_Config();
@@ -235,7 +283,7 @@ extern "C" int main(void)
     if (!Csi::StartPreview(uint32_t(uintptr_t(Display::FrameBuffer())), Display::Width,
                            Display::Height, 2592, 1944))
         Error_Handler();
-    Csi::StartCapture(Planes());
+    StartVideoCapture(videoFormat);
 
     uint32_t encodedFrames = 0;
 
@@ -260,7 +308,7 @@ extern "C" int main(void)
         protocol.Poll(commands);
 
         if (commands.HasPendingConfiguration() && !protocol.IsSending()) {
-            commands.ApplyPendingConfiguration(sensorMode, bitDepth, outputMode);
+            commands.ApplyPendingConfiguration(sensorMode, bitDepth, outputMode, videoFormat);
 
             OutputResolution res = Protocol::ResolveOutput(outputMode, sensorMode);
 
@@ -269,13 +317,14 @@ extern "C" int main(void)
             imx335.SetStream(false);
             imx335.SetMode(sensorMode, bitDepth);
             Csi::SetBitDepth(bitDepth);
+            ApplyVideoFormat(isp, videoFormat);
             Csi::SetVideoMode(res.width, res.height, res.sensorWidth, res.sensorHeight,
-                              res.cropStart, res.cropHeight);
+                              res.cropStart, res.cropHeight, videoFormat);
             SetFrameSize(res.width, res.height);
-            if (!jpeg.Init(res.width, res.height, 82))
+            if (!jpeg.Init(res.width, res.height, 82, videoFormat))
                 Error_Handler();
             imx335.SetStream(true);
-            Csi::StartCapture(Planes());
+            StartVideoCapture(videoFormat);
         }
 
         if (!protocol.IsSending() && commands.TakeBlackLevelCalibration()) {
@@ -285,13 +334,13 @@ extern "C" int main(void)
             uint8_t b = 0;
 
             Csi::StopStream();
-            const bool started = Csi::StartCaptureContinuous(Planes());
+            const bool started = StartVideoStream(videoFormat);
             bool ok = false;
             if (started)
                 ok = isp.calibrateBlackLevel(raw.sensorWidth, raw.sensorHeight, bitDepth, &r, &g,
                                              &b);
             Csi::StopStream();
-            Csi::StartCapture(Planes());
+            StartVideoCapture(videoFormat);
 
             protocol.StartBlackLevelFrame(ok, r, g, b);
         }
@@ -299,19 +348,24 @@ extern "C" int main(void)
         if (!protocol.IsSending() && commands.TakeBadPixelStatus()) {
             uint32_t bad = 0;
             (void)isp.readBadPixelCount(&bad);
-            const uint8_t flags = uint8_t((isp.badPixelEnabled() ? 1u : 0u) |
-                                          (isp.badPixelAuto() ? 2u : 0u));
+            const uint8_t flags =
+                uint8_t((isp.badPixelEnabled() ? 1u : 0u) | (isp.badPixelAuto() ? 2u : 0u));
             protocol.StartBadPixelFrame(flags, uint8_t(isp.badPixelStrength()), uint16_t(bad));
         }
 
         if (Csi::IsReady() && !protocol.IsSending()) {
-            uint8_t *y = rawImage;
-            uint8_t *plane1 = y + rawImageYLen;
-            uint8_t *plane2 = plane1 + rawImageCLen;
-
-            /* DCMIPP YUV420_3 = YV12 (Y, V, U), а VENC ждёт Cb=U, Cr=V. */
-            uint32_t len = jpeg.Encode(y, plane2, plane1, jpgImage, jpgImageLen);
-            Csi::StartCapture(Planes());
+            uint32_t len = 0;
+            if (videoFormat == VideoFormat::Rgb565) {
+                /* DCMIPP уже отдал RGB565, VENC сам делает RGB→YUV420. */
+                len = jpeg.EncodeRgb(rawImage, jpgImage, jpgImageLen);
+            } else {
+                /* DCMIPP YUV420_3 = YV12 (Y, V, U), а VENC ждёт Cb=U, Cr=V. */
+                uint8_t *y = rawImage;
+                uint8_t *v = y + rawImageYLen;
+                uint8_t *u = v + rawImageCLen;
+                len = jpeg.Encode(y, u, v, jpgImage, jpgImageLen);
+            }
+            StartVideoCapture(videoFormat);
             if (len) {
                 ++encodedFrames;
                 protocol.StartJpegFrame(jpgImage, len, uint16_t(width), uint16_t(height));

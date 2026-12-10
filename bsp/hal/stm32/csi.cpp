@@ -16,6 +16,13 @@ bool Csi::StartCapture(const DCMIPP_FullPlanarDstAddressTypeDef &a)
                                                &addr, DCMIPP_MODE_SNAPSHOT) == HAL_OK;
 }
 
+bool Csi::StartCaptureRgb(uint32_t addr)
+{
+    frameReady = false;
+    return HAL_DCMIPP_CSI_PIPE_Start(&hdcmipp, DCMIPP_PIPE1, DCMIPP_VIRTUAL_CHANNEL0, addr,
+                                     DCMIPP_MODE_SNAPSHOT) == HAL_OK;
+}
+
 bool Csi::StartCaptureContinuous(const DCMIPP_FullPlanarDstAddressTypeDef &a)
 {
     frameReady = false;
@@ -102,7 +109,7 @@ bool Csi::StopPreview()
 }
 
 bool Csi::SetVideoMode(uint32_t outW, uint32_t outH, uint32_t inW, uint32_t inH,
-                       uint32_t cropVStart, uint32_t cropVSize)
+                       uint32_t cropVStart, uint32_t cropVSize, VideoFormat format)
 {
     if (outW == 0 || outH == 0 || inW == 0 || inH == 0)
         return false;
@@ -125,8 +132,13 @@ bool Csi::SetVideoMode(uint32_t outW, uint32_t outH, uint32_t inW, uint32_t inH,
 
     DCMIPP_PipeConfTypeDef pc = {};
     pc.FrameRate = DCMIPP_FRAME_RATE_ALL;
-    pc.PixelPipePitch = outW;
-    pc.PixelPackerFormat = DCMIPP_PIXEL_PACKER_FORMAT_YUV420_3;
+    if (format == VideoFormat::Rgb565) {
+        pc.PixelPipePitch = outW * 2u;
+        pc.PixelPackerFormat = DCMIPP_PIXEL_PACKER_FORMAT_RGB565_1;
+    } else {
+        pc.PixelPipePitch = outW;
+        pc.PixelPackerFormat = DCMIPP_PIXEL_PACKER_FORMAT_YUV420_3;
+    }
     ok = (HAL_DCMIPP_PIPE_SetConfig(&hdcmipp, DCMIPP_PIPE1, &pc) == HAL_OK) && ok;
 
     DCMIPP_DownsizeTypeDef d = {};

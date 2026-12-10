@@ -285,6 +285,12 @@ bool Isp::badPixelAutoStepImpl(uint32_t gainMdb)
     else
         badPixelLpf_ = (badPixelLpf_ * 3u + bad) / 4u;
 
+    /* Нет ни одного исправленного пикселя — нет причин усиливать фильтр.
+       Иначе на чистой матрице STRENGTH уходит в максимум и начинает
+       «исправлять» тонкие светлые линии и края объектов. */
+    if (badPixelLpf_ == 0)
+        return false;
+
     uint32_t gainCode = gainMdb / 300u;
     if (gainCode > 100u)
         gainCode = 100u;
@@ -292,11 +298,12 @@ bool Isp::badPixelAutoStepImpl(uint32_t gainMdb)
     /* Чем выше gain, тем больше шумных «плохих» пикселей допустимо. */
     const uint32_t maxBad = 100u + gainCode * 4u;
     const uint32_t minBad = 30u + gainCode;
+    const uint32_t maxStrength = 3u + gainCode / 50u; /* 3..5, не 7 */
 
     uint32_t strength = badPixelStrength_;
     if (badPixelLpf_ > maxBad && strength > 0u)
         --strength;
-    else if (badPixelLpf_ < minBad && strength < 7u)
+    else if (badPixelLpf_ < minBad && strength < maxStrength)
         ++strength;
 
     if (strength == badPixelStrength_)

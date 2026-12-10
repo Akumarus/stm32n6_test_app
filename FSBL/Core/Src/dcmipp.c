@@ -100,6 +100,19 @@ void MX_DCMIPP_Init(void)
   }
   /* USER CODE BEGIN DCMIPP_Init 2 */
 
+  /* PIPE1 отдаёт RGB565: DCMIPP делает демозаику, а RGB→YUV выполняет VENC.
+     Формат задаётся здесь, чтобы пережить регенерацию CubeMX. */
+  pPipeConfig.PixelPipePitch = OUT_W * 2;
+  pPipeConfig.PixelPackerFormat = DCMIPP_PIXEL_PACKER_FORMAT_RGB565_1;
+  if (HAL_DCMIPP_PIPE_SetConfig(&hdcmipp, DCMIPP_PIPE1, &pPipeConfig) != HAL_OK)
+  {
+    Error_Handler();
+  }
+  if (dcmipp_downsize(&hdcmipp, DCMIPP_PIPE1, CAM_W, CAM_H, OUT_W, OUT_H) != HAL_OK)
+  {
+    Error_Handler();
+  }
+
   /* USER CODE END DCMIPP_Init 2 */
 
 }

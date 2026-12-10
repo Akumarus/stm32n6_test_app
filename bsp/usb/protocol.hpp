@@ -17,6 +17,8 @@
      set-sensor-mode-<0|1>              — 0 = 2592x1944, 1 = 1312x972 (binning)
      set-output-mode-<0..3>             — 0 = 640x480, 1 = HD, 2 = FullHD, 3 = 2K
      set-bit-depth-<10|12>              — битность сенсора
+     set-video-format-<0|1>             — 0 = RGB565 (VENC делает RGB→YUV),
+                                          1 = YUV420 (DCMIPP делает RGB→YUV)
 
    Команды set-exposure, set-gain и set-white-balance применяются сразу.
    Смена режимов накапливается в обработчике и применяется, когда поток
@@ -79,6 +81,7 @@ class ProtocolHandler {
     virtual void OnSensorMode(uint8_t mode) = 0;
     virtual void OnOutputMode(uint8_t mode) = 0;
     virtual void OnBitDepth(uint8_t bits) = 0;
+    virtual void OnVideoFormat(uint8_t format) = 0;
 };
 
 class Protocol {

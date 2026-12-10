@@ -288,5 +288,9 @@ void Protocol::Dispatch(char *line, ProtocolHandler &handler)
     } else if (StartsWith(start, "set-bit-depth-", p)) {
         if (ParseU32Arg(p, value) && (value == 10 || value == 12))
             handler.OnBitDepth(uint8_t(value));
+    } else if (StartsWith(start, "set-video-format-", p) ||
+               StartsWith(start, "set-color-format-", p)) {
+        if (ParseU32Arg(p, value) && value <= 1)
+            handler.OnVideoFormat(uint8_t(value));
     }
 }
