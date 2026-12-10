@@ -14,6 +14,8 @@ class Imx335 {
     bool SetExposureGain(uint32_t us, uint32_t mDb); // одним HOLD-окном
     bool EnableTestPattern(uint8_t mode);
 
+    uint32_t GainMdb() const { return lastGainMdb; }
+
   private:
     bool WriteTable(const imx335::Reg *regs, uint16_t n);
 

@@ -108,6 +108,31 @@ class CameraCommandHandler : public ProtocolHandler {
 
     void OnBlackLevelCalibrate() override { pendingBlcCalibration_ = true; }
 
+    void OnBadPixelEnable(bool on) override
+    {
+        if (on)
+            isp_.enableBadPixelRemoval();
+        else
+            isp_.disableBadPixelRemoval();
+    }
+
+    void OnBadPixelStrength(uint32_t strength) override
+    {
+        isp_.setBadPixelAuto(false);
+        isp_.configBadPixelRemoval(strength);
+    }
+
+    void OnBadPixelAuto(bool on) override { isp_.setBadPixelAuto(on); }
+
+    void OnBadPixelStatus() override { pendingBprStatus_ = true; }
+
+    bool TakeBadPixelStatus()
+    {
+        const bool pending = pendingBprStatus_;
+        pendingBprStatus_ = false;
+        return pending;
+    }
+
     bool TakeBlackLevelCalibration()
     {
         const bool pending = pendingBlcCalibration_;
@@ -144,6 +169,7 @@ class CameraCommandHandler : public ProtocolHandler {
     int pendingBitDepth_ = -1;
     int pendingOutputMode_ = -1;
     bool pendingBlcCalibration_ = false;
+    bool pendingBprStatus_ = false;
 };
 
 extern "C" int main(void)
@@ -177,6 +203,9 @@ extern "C" int main(void)
     isp.enableWhiteBalance();
     isp.configBlackLevel(&ispConfig);
     isp.enableBlackLevel();
+    isp.configBadPixelRemoval(0);
+    isp.enableBadPixelRemoval();
+    isp.setBadPixelAuto(true);
     isp.configRgb2Yuv();
     isp.enableRgb2Yuv();
 
@@ -222,6 +251,12 @@ extern "C" int main(void)
             Ui::Update(Csi::TakePreviewFrames(), Csi::TakeSensorFrames(), encodedFps);
         }
 
+        static uint32_t bprTick = HAL_GetTick();
+        if (now - bprTick >= 500u) {
+            bprTick = now;
+            isp.badPixelAutoStep(imx335.GainMdb());
+        }
+
         protocol.Poll(commands);
 
         if (commands.HasPendingConfiguration() && !protocol.IsSending()) {
@@ -259,6 +294,14 @@ extern "C" int main(void)
             Csi::StartCapture(Planes());
 
             protocol.StartBlackLevelFrame(ok, r, g, b);
+        }
+
+        if (!protocol.IsSending() && commands.TakeBadPixelStatus()) {
+            uint32_t bad = 0;
+            (void)isp.readBadPixelCount(&bad);
+            const uint8_t flags = uint8_t((isp.badPixelEnabled() ? 1u : 0u) |
+                                          (isp.badPixelAuto() ? 2u : 0u));
+            protocol.StartBadPixelFrame(flags, uint8_t(isp.badPixelStrength()), uint16_t(bad));
         }
 
         if (Csi::IsReady() && !protocol.IsSending()) {

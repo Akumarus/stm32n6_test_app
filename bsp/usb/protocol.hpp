@@ -10,6 +10,10 @@
      set-white-balance-<r>,<g>,<b>      — усиления x1000, например 1500,1000,1800
      set-black-level-<r>,<g>,<b>        — чёрный уровень ISP, 0..255 на канал
      calibrate-black-level              — один раз измерить BLC по сырой статистике
+     set-bad-pixel-enable-<0|1>         — включить/выключить BPR
+     set-bad-pixel-strength-<0..7>      — ручная агрессивность BPR
+     set-bad-pixel-auto-<0|1>           — авто-петля BPR по BADCNT
+     get-bad-pixel                      — статус BPR кадром BPR1
      set-sensor-mode-<0|1>              — 0 = 2592x1944, 1 = 1312x972 (binning)
      set-output-mode-<0..3>             — 0 = 640x480, 1 = HD, 2 = FullHD, 3 = 2K
      set-bit-depth-<10|12>              — битность сенсора
@@ -68,6 +72,10 @@ class ProtocolHandler {
     virtual void OnWhiteBalance(uint32_t rMilli, uint32_t gMilli, uint32_t bMilli) = 0;
     virtual void OnBlackLevel(uint32_t red, uint32_t green, uint32_t blue) = 0;
     virtual void OnBlackLevelCalibrate() = 0;
+    virtual void OnBadPixelEnable(bool on) = 0;
+    virtual void OnBadPixelStrength(uint32_t strength) = 0;
+    virtual void OnBadPixelAuto(bool on) = 0;
+    virtual void OnBadPixelStatus() = 0;
     virtual void OnSensorMode(uint8_t mode) = 0;
     virtual void OnOutputMode(uint8_t mode) = 0;
     virtual void OnBitDepth(uint8_t bits) = 0;
@@ -89,6 +97,9 @@ class Protocol {
 
     /* Ответ на калибровку BLC: magic BLK1, данные [ok, r, g, b]. */
     void StartBlackLevelFrame(bool ok, uint8_t red, uint8_t green, uint8_t blue);
+
+    /* Статус BPR: magic BPR1, данные [flags, strength, badcnt lo, badcnt hi]. */
+    void StartBadPixelFrame(uint8_t flags, uint8_t strength, uint16_t badcnt);
 
     /* Продвигает отправку кадра. Вызывать в главном цикле, пока IsSending(). */
     FrameStatus PollFrame();
@@ -119,6 +130,7 @@ class Protocol {
     const uint8_t *frameData_ = nullptr;
     uint32_t frameSize_ = 0;
     uint8_t blackLevelData_[4] = {};
+    uint8_t badPixelData_[4] = {};
     FrameState frameState_ = FrameState::Idle;
     uint32_t frameId_ = 0;
 };

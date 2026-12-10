@@ -222,6 +222,89 @@ bool Isp::calibrateBlackLevel(uint32_t width, uint32_t height, uint8_t bits, uin
     return true;
 }
 
+bool Isp::configBadPixelRemovalImpl(uint32_t strength)
+{
+    if (strength > 7u)
+        strength = 7u;
+
+    RETURN_IF_FALSE(HAL_DCMIPP_PIPE_SetISPBadPixelRemovalConfig(&hdcmipp, DCMIPP_PIPE1, strength) ==
+                    HAL_OK);
+    badPixelStrength_ = strength;
+    return true;
+}
+
+bool Isp::enableBadPixelRemovalImpl()
+{
+    RETURN_IF_FALSE(HAL_DCMIPP_PIPE_EnableISPBadPixelRemoval(&hdcmipp, DCMIPP_PIPE1) == HAL_OK);
+    badPixelEnabled_ = true;
+    return true;
+}
+
+bool Isp::disableBadPixelRemovalImpl()
+{
+    RETURN_IF_FALSE(HAL_DCMIPP_PIPE_DisableISPBadPixelRemoval(&hdcmipp, DCMIPP_PIPE1) == HAL_OK);
+    badPixelEnabled_ = false;
+    return true;
+}
+
+bool Isp::readBadPixelCountImpl(uint32_t *count)
+{
+    if (count == nullptr)
+        return false;
+
+    if (HAL_DCMIPP_PIPE_GetISPRemovedBadPixelCounter(&hdcmipp, DCMIPP_PIPE1, count) == HAL_OK)
+        return true;
+
+    /* Если HAL не читает из-за состояния, берём регистр напрямую. */
+    *count = hdcmipp.Instance->P1BPRSR & DCMIPP_P1BPRSR_BADCNT;
+    return true;
+}
+
+bool Isp::setBadPixelAutoImpl(bool on)
+{
+    badPixelAuto_ = on;
+    badPixelLpf_ = 0;
+
+    if (on)
+        return configBadPixelRemovalImpl(0);
+
+    return true;
+}
+
+bool Isp::badPixelAutoStepImpl(uint32_t gainMdb)
+{
+    if (!badPixelAuto_ || !badPixelEnabled_)
+        return false;
+
+    uint32_t bad = 0;
+    if (!readBadPixelCountImpl(&bad))
+        return false;
+
+    if (badPixelLpf_ == 0)
+        badPixelLpf_ = bad;
+    else
+        badPixelLpf_ = (badPixelLpf_ * 3u + bad) / 4u;
+
+    uint32_t gainCode = gainMdb / 300u;
+    if (gainCode > 100u)
+        gainCode = 100u;
+
+    /* Чем выше gain, тем больше шумных «плохих» пикселей допустимо. */
+    const uint32_t maxBad = 100u + gainCode * 4u;
+    const uint32_t minBad = 30u + gainCode;
+
+    uint32_t strength = badPixelStrength_;
+    if (badPixelLpf_ > maxBad && strength > 0u)
+        --strength;
+    else if (badPixelLpf_ < minBad && strength < 7u)
+        ++strength;
+
+    if (strength == badPixelStrength_)
+        return false;
+
+    return configBadPixelRemovalImpl(strength);
+}
+
 uint32_t Isp::toHalRgb(Isp::Inp inp)
 {
     switch (inp) {

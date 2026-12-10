@@ -49,6 +49,19 @@ class IspBase : public IspTypes {
     bool enableBlackLevel() { return self().enableBlackLevelImpl(); }
     bool disableBlackLevel() { return self().disableBlackLevelImpl(); }
 
+    bool configBadPixelRemoval(uint32_t strength)
+    {
+        return self().configBadPixelRemovalImpl(strength);
+    }
+    bool enableBadPixelRemoval() { return self().enableBadPixelRemovalImpl(); }
+    bool disableBadPixelRemoval() { return self().disableBadPixelRemovalImpl(); }
+    bool readBadPixelCount(uint32_t *count) { return self().readBadPixelCountImpl(count); }
+    bool setBadPixelAuto(bool on) { return self().setBadPixelAutoImpl(on); }
+    bool badPixelAutoStep(uint32_t gainMdb) { return self().badPixelAutoStepImpl(gainMdb); }
+    uint32_t badPixelStrength() { return self().badPixelStrengthImpl(); }
+    bool badPixelAuto() { return self().badPixelAutoImpl(); }
+    bool badPixelEnabled() { return self().badPixelEnabledImpl(); }
+
     bool configDemosaicing(Config *config) { return self().configDemosaicingImpl(config); }
     bool enableDemosaicing() { return self().enableDemosaicingImpl(); }
     bool disableDemosaicing() { return self().disableDemosaicingImpl(); }

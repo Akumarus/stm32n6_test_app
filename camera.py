@@ -12,6 +12,10 @@
     "set-white-balance-<r>,<g>,<b>" — баланс белого (усиления x1000)
     "set-black-level-<r>,<g>,<b>"   — чёрный уровень ISP, 0..255 на канал
     "calibrate-black-level"         — измерить BLC по сырым данным DCMIPP
+    "set-bad-pixel-enable-<0|1>"    — включить/выключить BPR
+    "set-bad-pixel-strength-<0..7>" — ручная агрессивность BPR
+    "set-bad-pixel-auto-<0|1>"      — авто-петля BPR по BADCNT
+    "get-bad-pixel"                 — статус BPR (кадр BPR1)
     "set-sensor-mode-<0|1>"         — 0 = 2592x1944, 1 = 1312x972 (binning)
     "set-output-mode-<0..3>"        — выходное разрешение
     "set-bit-depth-<10|12>"         — битность сенсора
@@ -66,7 +70,7 @@ SMOOTH = _qt_enum(QtCore.Qt, "TransformationMode.SmoothTransformation", "SmoothT
 IGNORED = _qt_enum(QtWidgets.QSizePolicy, "Policy.Ignored", "Ignored")
 RGB888 = _qt_enum(QtGui.QImage, "Format.Format_RGB888", "Format_RGB888")
 
-MAGICS = (b"FRM1", b"JPG1", b"BLK1")
+MAGICS = (b"FRM1", b"JPG1", b"BLK1", b"BPR1")
 HDR = struct.Struct("<4sHHII")
 
 # Экспозиция IMX335, мкс (ограничение сверху — VMAX при 30 fps)
@@ -215,7 +219,7 @@ class Reader(QtCore.QThread):
                     magic, w, h, size, fid = HDR.unpack_from(buf)
                     if magic == b"FRM1":
                         ok = size == w * h * 2
-                    elif magic == b"BLK1":
+                    elif magic in (b"BLK1", b"BPR1"):
                         ok = size == 4
                     else:
                         ok = 0 < size < 8 * 1024 * 1024
@@ -320,6 +324,7 @@ class App(QtWidgets.QMainWindow):
         self._awb_last = 0.0
         self._awb_hold = 0
         self._last_fid = None
+        self._bpr_last = 0.0
         self._hdr_phase = "long"
         self._hdr_count = 0
         self._hdr_long_img = None
@@ -537,6 +542,39 @@ class App(QtWidgets.QMainWindow):
 
         blc_bar.addStretch(1)
         root.addLayout(blc_bar)
+
+        bpr_bar = QtWidgets.QHBoxLayout()
+        self.bpr_enable = QtWidgets.QCheckBox("BPR")
+        self.bpr_enable.setChecked(True)
+        self.bpr_enable.setToolTip(
+            "Bad pixel removal. Включать только для raw Bayer-потока")
+        self.bpr_enable.toggled.connect(self._bpr_enable_changed)
+        bpr_bar.addWidget(self.bpr_enable)
+
+        self.bpr_auto = QtWidgets.QCheckBox("Авто BPR")
+        self.bpr_auto.setChecked(True)
+        self.bpr_auto.setToolTip(
+            "Программная петля по BADCNT: слишком много исправлений — уменьшить "
+            "STRENGTH, слишком мало — увеличить. Порог зависит от gain")
+        self.bpr_auto.toggled.connect(self._bpr_auto_changed)
+        bpr_bar.addWidget(self.bpr_auto)
+
+        bpr_bar.addWidget(QtWidgets.QLabel("Сила BPR:"))
+        self.bpr_strength = QtWidgets.QSpinBox()
+        self.bpr_strength.setRange(0, 7)
+        self.bpr_strength.setValue(0)
+        self.bpr_strength.setFixedWidth(60)
+        self.bpr_strength.setToolTip("0 = высокая терпимость, 7 = агрессивно")
+        self.bpr_strength.setEnabled(False)
+        self.bpr_strength.valueChanged.connect(self._bpr_strength_changed)
+        bpr_bar.addWidget(self.bpr_strength)
+
+        self.bpr_bad_lbl = QtWidgets.QLabel("BADCNT: -")
+        self.bpr_bad_lbl.setMinimumWidth(100)
+        bpr_bar.addWidget(self.bpr_bad_lbl)
+
+        bpr_bar.addStretch(1)
+        root.addLayout(bpr_bar)
 
         diag_bar = QtWidgets.QHBoxLayout()
         self.clip_warn = QtWidgets.QCheckBox("Показывать пересвет")
@@ -1142,6 +1180,60 @@ class App(QtWidgets.QMainWindow):
         self._set_blc_ui(BLC_DEFAULT_R, BLC_DEFAULT_G, BLC_DEFAULT_B)
         self._send_blc()
 
+    # ---------------- Bad pixel removal (BPR) ----------------
+    def _send_bpr_enable(self):
+        if self.reader is not None:
+            value = 1 if self.bpr_enable.isChecked() else 0
+            self.reader.send(f"set-bad-pixel-enable-{value}\n".encode("ascii"))
+
+    def _send_bpr_auto(self):
+        if self.reader is not None:
+            value = 1 if self.bpr_auto.isChecked() else 0
+            self.reader.send(f"set-bad-pixel-auto-{value}\n".encode("ascii"))
+
+    def _send_bpr_strength(self, value=None):
+        if self.reader is not None:
+            if value is None:
+                value = self.bpr_strength.value()
+            self.reader.send(f"set-bad-pixel-strength-{int(value)}\n".encode("ascii"))
+
+    def _request_bpr_status(self):
+        if self.reader is not None:
+            self.reader.send(b"get-bad-pixel\n")
+
+    def _bpr_enable_changed(self, _checked=None):
+        self._send_bpr_enable()
+        self._request_bpr_status()
+
+    def _bpr_auto_changed(self, enabled):
+        self.bpr_strength.setEnabled(not enabled)
+        self._send_bpr_auto()
+        self._request_bpr_status()
+
+    def _bpr_strength_changed(self, value):
+        if self.bpr_auto.isChecked():
+            self.bpr_auto.setChecked(False)   # автоматически уходим в ручной режим
+        self._send_bpr_strength(value)
+        self._request_bpr_status()
+
+    def _set_bpr_ui(self, flags, strength, badcnt):
+        enabled = bool(flags & 0x1)
+        auto = bool(flags & 0x2)
+
+        for w in (self.bpr_enable, self.bpr_auto):
+            w.blockSignals(True)
+        self.bpr_enable.setChecked(enabled)
+        self.bpr_auto.setChecked(auto)
+        for w in (self.bpr_enable, self.bpr_auto):
+            w.blockSignals(False)
+
+        self.bpr_strength.blockSignals(True)
+        self.bpr_strength.setValue(max(0, min(7, int(strength))))
+        self.bpr_strength.blockSignals(False)
+        self.bpr_strength.setEnabled(not auto)
+
+        self.bpr_bad_lbl.setText(f"BADCNT: {int(badcnt)}")
+
     # ---------------- Авто-экспозиция / авто-WB ----------------
     def _auto_active(self):
         return self.ae_auto.isChecked() or self.awb_auto.isChecked()
@@ -1356,6 +1448,13 @@ class App(QtWidgets.QMainWindow):
         self._send_gain(self._ag_code() * 300)
         self._send_wb()
         self._send_blc()
+        self._send_bpr_enable()
+        if self.bpr_auto.isChecked():
+            self._send_bpr_auto()
+        else:
+            self._send_bpr_strength()
+        self._bpr_last = 0.0
+        self._request_bpr_status()
         self._send_sensor_mode()
         self._send_output_res()
         self._send_bit_depth()
@@ -1404,6 +1503,15 @@ class App(QtWidgets.QMainWindow):
                         "BLC: сцена светлая — накройте объектив и повторите")
             return
 
+        if magic == b"BPR1":
+            self._last_fid = fid
+            if len(data) >= 4:
+                flags = data[0]
+                strength = data[1]
+                badcnt = data[2] | (data[3] << 8)
+                self._set_bpr_ui(flags, strength, badcnt)
+            return
+
         self.frame = frame
         fid = frame[1]
         if self._last_fid is not None and fid != self._last_fid + 1:
@@ -1417,6 +1525,9 @@ class App(QtWidgets.QMainWindow):
         self._last_fid = fid
         self._fps_n += 1
         now = time.time()
+        if now - self._bpr_last >= 1.0:
+            self._bpr_last = now
+            self._request_bpr_status()
         if now - self._fps_t >= 1.0:
             self.fps = self._fps_n / (now - self._fps_t)
             self._fps_n = 0

@@ -148,6 +148,30 @@ void Protocol::StartBlackLevelFrame(bool ok, uint8_t red, uint8_t green, uint8_t
     frameState_ = FrameState::SendHeader;
 }
 
+void Protocol::StartBadPixelFrame(uint8_t flags, uint8_t strength, uint16_t badcnt)
+{
+    if (frameState_ != FrameState::Idle)
+        return;
+
+    badPixelData_[0] = flags;
+    badPixelData_[1] = strength;
+    badPixelData_[2] = uint8_t(badcnt & 0xFFu);
+    badPixelData_[3] = uint8_t(badcnt >> 8);
+
+    header_.magic[0] = 'B';
+    header_.magic[1] = 'P';
+    header_.magic[2] = 'R';
+    header_.magic[3] = '1';
+    header_.width = 4;
+    header_.height = 1;
+    header_.size = sizeof(badPixelData_);
+    header_.id = frameId_++;
+
+    frameData_ = badPixelData_;
+    frameSize_ = sizeof(badPixelData_);
+    frameState_ = FrameState::SendHeader;
+}
+
 Protocol::FrameStatus Protocol::PollFrame()
 {
     switch (frameState_) {
@@ -240,6 +264,21 @@ void Protocol::Dispatch(char *line, ProtocolHandler &handler)
                StartsWith(start, "set-blc-calibrate", p)) {
         if (*SkipSpace(p) == '\0')
             handler.OnBlackLevelCalibrate();
+    } else if (StartsWith(start, "set-bad-pixel-enable-", p) ||
+               StartsWith(start, "set-bpr-enable-", p)) {
+        if (ParseU32Arg(p, value) && value <= 1)
+            handler.OnBadPixelEnable(value != 0);
+    } else if (StartsWith(start, "set-bad-pixel-strength-", p) ||
+               StartsWith(start, "set-bpr-strength-", p)) {
+        if (ParseU32Arg(p, value) && value <= 7)
+            handler.OnBadPixelStrength(value);
+    } else if (StartsWith(start, "set-bad-pixel-auto-", p) ||
+               StartsWith(start, "set-bpr-auto-", p)) {
+        if (ParseU32Arg(p, value) && value <= 1)
+            handler.OnBadPixelAuto(value != 0);
+    } else if (StartsWith(start, "get-bad-pixel", p) || StartsWith(start, "get-bpr", p)) {
+        if (*SkipSpace(p) == '\0')
+            handler.OnBadPixelStatus();
     } else if (StartsWith(start, "set-sensor-mode-", p)) {
         if (ParseU32Arg(p, value) && value <= 1)
             handler.OnSensorMode(uint8_t(value));

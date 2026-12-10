@@ -19,6 +19,16 @@ class Isp final : public IspBase<Isp> {
     bool enableBlackLevelImpl();
     bool disableBlackLevelImpl();
 
+    bool configBadPixelRemovalImpl(uint32_t strength);
+    bool enableBadPixelRemovalImpl();
+    bool disableBadPixelRemovalImpl();
+    bool readBadPixelCountImpl(uint32_t *count);
+    bool setBadPixelAutoImpl(bool on);
+    bool badPixelAutoStepImpl(uint32_t gainMdb);
+    uint32_t badPixelStrengthImpl() { return badPixelStrength_; }
+    bool badPixelAutoImpl() { return badPixelAuto_; }
+    bool badPixelEnabledImpl() { return badPixelEnabled_; }
+
     bool configDemosaicingImpl(Config *config);
     bool enableDemosaicingImpl();
     bool disableDemosaicingImpl();
@@ -35,4 +45,9 @@ class Isp final : public IspBase<Isp> {
 
     DCMIPP_TypeDef *dcmipp;
     uint32_t pipe;
+
+    uint32_t badPixelStrength_ = 0;
+    uint32_t badPixelLpf_ = 0;
+    bool badPixelAuto_ = false;
+    bool badPixelEnabled_ = false;
 };
