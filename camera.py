@@ -64,10 +64,14 @@ def _qt_enum(owner, scoped, plain):
 
 
 ALIGN_CENTER = _qt_enum(QtCore.Qt, "AlignmentFlag.AlignCenter", "AlignCenter")
+ALIGN_RIGHT = _qt_enum(QtCore.Qt, "AlignmentFlag.AlignRight", "AlignRight")
+WINDOW = _qt_enum(QtCore.Qt, "WindowType.Window", "Window")
 HORIZONTAL = _qt_enum(QtCore.Qt, "Orientation.Horizontal", "Horizontal")
 KEEP_ASPECT = _qt_enum(QtCore.Qt, "AspectRatioMode.KeepAspectRatio", "KeepAspectRatio")
 SMOOTH = _qt_enum(QtCore.Qt, "TransformationMode.SmoothTransformation", "SmoothTransformation")
 IGNORED = _qt_enum(QtWidgets.QSizePolicy, "Policy.Ignored", "Ignored")
+FIXED = _qt_enum(QtWidgets.QSizePolicy, "Policy.Fixed", "Fixed")
+EXPANDING = _qt_enum(QtWidgets.QSizePolicy, "Policy.Expanding", "Expanding")
 RGB888 = _qt_enum(QtGui.QImage, "Format.Format_RGB888", "Format_RGB888")
 
 MAGICS = (b"FRM1", b"JPG1", b"BLK1", b"BPR1")
@@ -305,6 +309,240 @@ class PortCombo(QtWidgets.QComboBox):
         super().showPopup()
 
 
+class HistogramWorker(QtCore.QThread):
+    """Считает гистограмму яркости в отдельном потоке."""
+
+    ready = _Signal(object)
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._cond = threading.Condition()
+        self._pending = None
+        self._stop = False
+
+    def submit(self, rgb):
+        if rgb is None or self._stop:
+            return
+        try:
+            # Для больших кадров уменьшаем выборку сильнее — на гистограмму
+            # это почти не влияет, а поток меньше грузит память.
+            step = 4 if rgb.shape[0] * rgb.shape[1] <= 1280 * 720 else 8
+            small = np.array(rgb[::step, ::step], dtype=np.uint8, copy=True)
+        except Exception:
+            return
+
+        with self._cond:
+            self._pending = small
+            self._cond.notify()
+
+    def stop(self):
+        with self._cond:
+            self._stop = True
+            self._cond.notify()
+
+    def run(self):
+        while True:
+            with self._cond:
+                while self._pending is None and not self._stop:
+                    self._cond.wait()
+                if self._stop:
+                    return
+                small = self._pending
+                self._pending = None
+
+            try:
+                a = small.astype(np.float32)
+                y = 0.299 * a[..., 0] + 0.587 * a[..., 1] + 0.114 * a[..., 2]
+                y8 = np.clip(y, 0.0, 255.0).astype(np.uint8)
+                hist = np.bincount(y8.ravel(), minlength=256).astype(np.float32)
+                mean = float(y.mean())
+                p50 = float(np.percentile(y, 50.0))
+                p1 = float(np.percentile(y, 1.0))
+                p99 = float(np.percentile(y, 99.0))
+                clip = 100.0 * float(np.count_nonzero(y >= 250.0)) / max(int(y.size), 1)
+                self.ready.emit((hist, mean, p50, p1, p99, clip))
+            except Exception:
+                pass
+
+
+class HistogramWidget(QtWidgets.QWidget):
+    """Панель с гистограммой яркости."""
+
+    def __init__(self, parent=None, large=False):
+        super().__init__(parent)
+        self.large = large
+        if large:
+            self.setMinimumSize(900, 520)
+            self.setSizePolicy(EXPANDING, EXPANDING)
+        else:
+            self.setFixedWidth(320)
+            self.setMinimumHeight(180)
+            self.setSizePolicy(FIXED, EXPANDING)
+        self.setToolTip("Гистограмма яркости Y по текущему кадру (до UI-тона/гаммы)")
+        self._data = None
+
+    def set_data(self, data):
+        self._data = data
+        self.update()
+
+    @staticmethod
+    def _fmt_count(value):
+        if value >= 1_000_000:
+            return f"{value / 1e6:.1f}M"
+        if value >= 10_000:
+            return f"{value / 1e3:.0f}k"
+        if value >= 1_000:
+            return f"{value / 1e3:.1f}k"
+        return str(value)
+
+    def paintEvent(self, _event):
+        painter = QtGui.QPainter(self)
+        painter.fillRect(self.rect(), QtGui.QColor("#202020"))
+        painter.setPen(QtGui.QColor("#3a3a3a"))
+        painter.drawRect(self.rect().adjusted(0, 0, -1, -1))
+
+        if self._data is None:
+            painter.setPen(QtGui.QColor("#888888"))
+            painter.drawText(self.rect(), ALIGN_CENTER, "Гистограмма яркости")
+            return
+
+        hist, mean, p50, p1, p99, clip = self._data
+        large = self.large
+        if large:
+            x0, y0 = 60, 52
+            w = max(1, self.width() - 84)
+            h = max(1, self.height() - 170)
+            title_font, tick_font, stats_font = 11, 9, 10
+            xticks = list(range(0, 256, 32)) + [255]
+            yfracs = (0.2, 0.4, 0.6, 0.8, 1.0)
+            title = "Гистограмма яркости Y (sqrt scale)"
+            x_title = "яркость Y (0..255)"
+        else:
+            x0, y0 = 38, 24
+            w = max(1, self.width() - 54)
+            h = max(1, self.height() - 116)
+            title_font, tick_font, stats_font = 8, 7, 8
+            xticks = (0, 64, 128, 192, 255)
+            yfracs = (0.25, 0.5, 0.75, 1.0)
+            title = "Y histogram (sqrt scale)"
+            x_title = "яркость (0..255)"
+
+        peak = int(hist.max())
+        total = int(hist.sum())
+        peak_pct = 100.0 * peak / max(total, 1)
+
+        font = painter.font()
+        font.setPointSize(title_font)
+        painter.setFont(font)
+        painter.setPen(QtGui.QColor("#e0e0e0"))
+        painter.drawText(x0, 22 if large else 16, title)
+
+        # Столбцы
+        hmax = max(float(hist.max()), 1.0)
+        bar_w = max(1.0, w / 256.0)
+        grad = QtGui.QLinearGradient(x0, 0, x0 + w, 0)
+        grad.setColorAt(0.0, QtGui.QColor("#3a7bd5"))
+        grad.setColorAt(0.5, QtGui.QColor("#9ad0ff"))
+        grad.setColorAt(1.0, QtGui.QColor("#ffd166"))
+        brush = QtGui.QBrush(grad)
+        painter.setPen(QtGui.QColor(0, 0, 0, 0))
+
+        for i, v in enumerate(hist):
+            hh = int(round(h * math.sqrt(float(v) / hmax)))
+            if v > 0 and hh == 0:
+                hh = 1
+            if hh <= 0:
+                continue
+            x = x0 + i * bar_w
+            painter.fillRect(QtCore.QRectF(x, y0 + h - hh, bar_w + 0.6, hh), brush)
+
+        # Сетка поверх столбцов
+        painter.setPen(QtGui.QColor(255, 255, 255, 110))
+        for value in xticks:
+            if value in (0, 255):
+                continue
+            x = x0 + int(round(value / 255.0 * w))
+            painter.drawLine(x, y0, x, y0 + h)
+
+        painter.setPen(QtGui.QColor(255, 255, 255, 70))
+        for frac in yfracs[:-1]:
+            y = y0 + int(round(h * (1.0 - frac)))
+            painter.drawLine(x0, y, x0 + w, y)
+
+        painter.setPen(QtGui.QColor("#666666"))
+        painter.drawRect(x0, y0, w, h)
+
+        # Подписи амплитуды (пиксели выборки) для sqrt-шкалы
+        font.setPointSize(tick_font)
+        painter.setFont(font)
+        painter.setPen(QtGui.QColor("#c8c8c8"))
+        for frac in yfracs:
+            y = y0 + int(round(h * (1.0 - frac)))
+            count = int(round(peak * frac * frac))
+            painter.drawText(QtCore.QRect(0, y - 7, x0 - 10, 14), ALIGN_RIGHT,
+                             self._fmt_count(count))
+
+        # Подписи оси яркости
+        for value in xticks:
+            x = x0 + int(round(value / 255.0 * w))
+            painter.drawText(QtCore.QRect(x - 16, y0 + h + 2, 32, 14),
+                             ALIGN_CENTER, str(value))
+        painter.drawText(QtCore.QRect(x0, y0 + h + (20 if large else 18), w, 16),
+                         ALIGN_CENTER, x_title)
+
+        # Вертикальные маркеры статистик
+        if large:
+            font.setPointSize(8)
+            painter.setFont(font)
+            for value, label, color in ((p1, "p1", "#4aa3ff"),
+                                         (p50, "p50", "#9ad0ff"),
+                                         (mean, "mean", "#ffffff"),
+                                         (p99, "p99", "#ffd166")):
+                x = x0 + int(round(max(0.0, min(255.0, value)) / 255.0 * w))
+                painter.setPen(QtGui.QColor(color))
+                painter.drawLine(x, y0, x, y0 + h)
+                painter.drawText(QtCore.QRect(x - 24, y0 - 20, 48, 14),
+                                 ALIGN_CENTER, label)
+
+        # Амплитуда и статистика
+        font.setPointSize(stats_font)
+        painter.setFont(font)
+        painter.setPen(QtGui.QColor("#d8d8d8"))
+        if large:
+            painter.drawText(x0, y0 + h + 52,
+                             f"mean {mean:.1f}   p50 {p50:.1f}   "
+                             f"p1 {p1:.1f}   p99 {p99:.1f}")
+            painter.drawText(x0, y0 + h + 74,
+                             f"clip {clip:.2f}%   peak {peak} px ({peak_pct:.2f}%)   "
+                             f"sample {total} px")
+            painter.drawText(x0, y0 + h + 96,
+                             "сетка по X: яркость 0..255, по Y: пиксели (sqrt scale)")
+        else:
+            painter.drawText(x0, y0 + h + 52,
+                             f"Y mean {mean:.0f}   p50 {p50:.0f}")
+            painter.drawText(x0, y0 + h + 66,
+                             f"p1 {p1:.0f}   p99 {p99:.0f}   clip {clip:.2f}%")
+            painter.drawText(x0, y0 + h + 80,
+                             f"peak {peak} px ({peak_pct:.2f}%)   sample {total} px")
+
+
+class HistogramWindow(QtWidgets.QWidget):
+    """Большое окно с гистограммой."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setWindowFlags(WINDOW)
+        self.setWindowTitle("Гистограмма яркости")
+        self.resize(1000, 650)
+        layout = QtWidgets.QVBoxLayout(self)
+        layout.setContentsMargins(8, 8, 8, 8)
+        self.plot = HistogramWidget(self, large=True)
+        layout.addWidget(self.plot)
+
+    def set_data(self, data):
+        self.plot.set_data(data)
+
+
 class App(QtWidgets.QMainWindow):
     def __init__(self):
         super().__init__()
@@ -337,8 +575,14 @@ class App(QtWidgets.QMainWindow):
         self._at_sat = 1.0
         self._at_last = 0.0
         self._at_ready = False
+        self.hist_window = None
+        self._last_hist_data = None
 
         self._build_ui()
+        self._hist_last = 0.0
+        self.hist_worker = HistogramWorker(self)
+        self.hist_worker.ready.connect(self._on_histogram)
+        self.hist_worker.start()
         self._update_exposure_step()
         self._refresh_ports()
 
@@ -708,8 +952,20 @@ class App(QtWidgets.QMainWindow):
         tone_bar.addStretch(1)
         root.addLayout(tone_bar)
 
+        view_row = QtWidgets.QHBoxLayout()
         self.view = ImageView()
-        root.addWidget(self.view, 1)
+        view_row.addWidget(self.view, 1)
+
+        hist_col = QtWidgets.QVBoxLayout()
+        self.btn_hist = QtWidgets.QPushButton("Открыть график")
+        self.btn_hist.setToolTip("Открыть большую гистограмму в отдельном окне")
+        self.btn_hist.clicked.connect(self._open_histogram_window)
+        hist_col.addWidget(self.btn_hist)
+        self.hist = HistogramWidget()
+        hist_col.addWidget(self.hist, 1)
+        view_row.addLayout(hist_col)
+
+        root.addLayout(view_row, 1)
 
         self.status = QtWidgets.QLabel("Не подключено")
         self.status.setContentsMargins(4, 0, 4, 0)
@@ -717,6 +973,30 @@ class App(QtWidgets.QMainWindow):
 
     def _gain(self):
         return self.gain.value() / 10.0
+
+    def _on_histogram(self, data):
+        self._last_hist_data = data
+        self.hist.set_data(data)
+        if self.hist_window is not None:
+            self.hist_window.set_data(data)
+
+    def _open_histogram_window(self):
+        if self.hist_window is None:
+            self.hist_window = HistogramWindow(self)
+            if self._last_hist_data is not None:
+                self.hist_window.set_data(self._last_hist_data)
+        self.hist_window.show()
+        self.hist_window.raise_()
+        self.hist_window.activateWindow()
+
+    def _publish_histogram(self, rgb):
+        if rgb is None:
+            return
+        now = time.time()
+        if now - self._hist_last < 0.1:
+            return
+        self._hist_last = now
+        self.hist_worker.submit(rgb)
 
     # ---------------- Тон (тени / яркость) ----------------
     def _tone_active(self):
@@ -1539,6 +1819,7 @@ class App(QtWidgets.QMainWindow):
             return
         magic, fid, w, h, data = self.frame
         stats_rgb = None
+        hist_rgb = None
         display_gain = 1.0
         clip = self.clip_warn.isChecked()
         clip_pct = 0.0
@@ -1546,8 +1827,11 @@ class App(QtWidgets.QMainWindow):
         try:
             if magic == b"JPG1":
                 img = Image.open(io.BytesIO(data)).convert("RGB")
+                arr = np.asarray(img)
+                hist_rgb = arr
                 if hdr:
-                    self._hdr_on_frame(np.asarray(img), w, h)
+                    self._publish_histogram(hist_rgb)
+                    self._hdr_on_frame(arr, w, h)
                     self.view.set_image(self.qimage)
                     self.status.setText(
                         f"кадр {fid}   {w}x{h}   {self.fps:.1f} fps   "
@@ -1555,7 +1839,6 @@ class App(QtWidgets.QMainWindow):
                         f"{self._hdr_short_us // 1000} мс")
                     return
                 tone = self._tone_active()
-                arr = np.asarray(img) if (clip or self._auto_active() or tone) else None
                 if clip or tone:
                     raw = np.array(arr, copy=True)
                     disp = self._display_rgb(raw)
@@ -1575,7 +1858,9 @@ class App(QtWidgets.QMainWindow):
             else:
                 display_gain = self._gain()
                 rgb, mn, mx = rgb565_to_rgb(data, w, h, display_gain)
+                hist_rgb = rgb
                 if hdr:
+                    self._publish_histogram(hist_rgb)
                     self._hdr_on_frame(rgb, w, h)
                     self.view.set_image(self.qimage)
                     self.status.setText(
@@ -1603,6 +1888,8 @@ class App(QtWidgets.QMainWindow):
         except Exception as e:
             self.status.setText(f"Ошибка декодирования кадра {fid}: {e}")
             return
+
+        self._publish_histogram(hist_rgb)
 
         if stats_rgb is not None:
             self._process_auto(stats_rgb, display_gain)
@@ -1638,6 +1925,11 @@ class App(QtWidgets.QMainWindow):
     # ---------------- Закрытие ----------------
     def closeEvent(self, event):
         self._disconnect()
+        if self.hist_window is not None:
+            self.hist_window.close()
+        if getattr(self, "hist_worker", None) is not None:
+            self.hist_worker.stop()
+            self.hist_worker.wait(1000)
         super().closeEvent(event)
 
 
