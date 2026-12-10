@@ -7,11 +7,17 @@ class Isp final : public IspBase<Isp> {
 
   public:
     constexpr Isp(DCMIPP_TypeDef *dcmipp, uint32_t pipe) : dcmipp(dcmipp), pipe(pipe) {}
+    bool calibrateBlackLevel(uint32_t width, uint32_t height, uint8_t bits, uint8_t *red,
+                             uint8_t *green, uint8_t *blue);
 
   private:
     bool configWhiteBalanceImpl(Config *config);
     bool enableWhiteBalanceImpl();
     bool disableWhiteBalanceImpl();
+
+    bool configBlackLevelImpl(Config *config);
+    bool enableBlackLevelImpl();
+    bool disableBlackLevelImpl();
 
     bool configDemosaicingImpl(Config *config);
     bool enableDemosaicingImpl();

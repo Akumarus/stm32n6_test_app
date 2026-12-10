@@ -10,6 +10,8 @@
     "set-gain-<мдБ>"                — усиление, например "set-gain-3000" (3.0 дБ)
     "set-exposure-gain-<мкс>,<мдБ>" — экспозиция и усиление одним окном
     "set-white-balance-<r>,<g>,<b>" — баланс белого (усиления x1000)
+    "set-black-level-<r>,<g>,<b>"   — чёрный уровень ISP, 0..255 на канал
+    "calibrate-black-level"         — измерить BLC по сырым данным DCMIPP
     "set-sensor-mode-<0|1>"         — 0 = 2592x1944, 1 = 1312x972 (binning)
     "set-output-mode-<0..3>"        — выходное разрешение
     "set-bit-depth-<10|12>"         — битность сенсора
@@ -64,7 +66,7 @@ SMOOTH = _qt_enum(QtCore.Qt, "TransformationMode.SmoothTransformation", "SmoothT
 IGNORED = _qt_enum(QtWidgets.QSizePolicy, "Policy.Ignored", "Ignored")
 RGB888 = _qt_enum(QtGui.QImage, "Format.Format_RGB888", "Format_RGB888")
 
-MAGICS = (b"FRM1", b"JPG1")
+MAGICS = (b"FRM1", b"JPG1", b"BLK1")
 HDR = struct.Struct("<4sHHII")
 
 # Экспозиция IMX335, мкс (ограничение сверху — VMAX при 30 fps)
@@ -102,6 +104,13 @@ AWB_ALPHA = 0.4          # доля коррекции за шаг
 AWB_MIN_LUMA = 20        # игнорируем слишком тёмные пиксели
 AWB_MAX_LUMA = 235       # и пересвеченные
 AWB_SETTLE_FRAMES = 3
+
+# Чёрный уровень ISP (DCMIPP BLC): смещения R/G/B, 0..255
+BLC_MIN = 0
+BLC_MAX = 255
+BLC_DEFAULT_R = 0
+BLC_DEFAULT_G = 0
+BLC_DEFAULT_B = 0
 
 # Софт-HDR: две экспозиции (длинная/короткая) и объединение в Python
 HDR_SETTLE_FRAMES = 4
@@ -204,8 +213,12 @@ class Reader(QtCore.QThread):
                     if len(buf) < HDR.size:
                         break
                     magic, w, h, size, fid = HDR.unpack_from(buf)
-                    ok = (size == w * h * 2) if magic == b"FRM1" \
-                        else (0 < size < 8 * 1024 * 1024)
+                    if magic == b"FRM1":
+                        ok = size == w * h * 2
+                    elif magic == b"BLK1":
+                        ok = size == 4
+                    else:
+                        ok = 0 < size < 8 * 1024 * 1024
                     if not ok:
                         del buf[:4]                     # ложный magic
                         continue
@@ -478,6 +491,52 @@ class App(QtWidgets.QMainWindow):
 
         wb_bar.addStretch(1)
         root.addLayout(wb_bar)
+
+        blc_bar = QtWidgets.QHBoxLayout()
+        self.btn_blc_cal = QtWidgets.QPushButton("Калибровать BLC")
+        self.btn_blc_cal.setToolTip(
+            "Один раз измерить чёрный уровень по сырым данным DCMIPP "
+            "(до BLC/экспозиции/WB). Лучше накрыть объектив или навести "
+            "на тёмную сцену. Результат приходит с платы в ответе BLK1")
+        self.btn_blc_cal.clicked.connect(self._blc_calibrate)
+        blc_bar.addWidget(self.btn_blc_cal)
+        blc_bar.addWidget(QtWidgets.QLabel("Чёрный уровень:"))
+
+        self.blc_r_spin = QtWidgets.QSpinBox()
+        self.blc_r_spin.setRange(BLC_MIN, BLC_MAX)
+        self.blc_r_spin.setValue(BLC_DEFAULT_R)
+        self.blc_r_spin.setFixedWidth(70)
+        self.blc_r_spin.setToolTip("Смещение красного канала, 0..255")
+        self.blc_r_spin.valueChanged.connect(self._blc_changed)
+        blc_bar.addWidget(QtWidgets.QLabel("R"))
+        blc_bar.addWidget(self.blc_r_spin)
+
+        self.blc_g_spin = QtWidgets.QSpinBox()
+        self.blc_g_spin.setRange(BLC_MIN, BLC_MAX)
+        self.blc_g_spin.setValue(BLC_DEFAULT_G)
+        self.blc_g_spin.setFixedWidth(70)
+        self.blc_g_spin.setToolTip("Смещение зелёного канала, 0..255")
+        self.blc_g_spin.valueChanged.connect(self._blc_changed)
+        blc_bar.addWidget(QtWidgets.QLabel("G"))
+        blc_bar.addWidget(self.blc_g_spin)
+
+        self.blc_b_spin = QtWidgets.QSpinBox()
+        self.blc_b_spin.setRange(BLC_MIN, BLC_MAX)
+        self.blc_b_spin.setValue(BLC_DEFAULT_B)
+        self.blc_b_spin.setFixedWidth(70)
+        self.blc_b_spin.setToolTip("Смещение синего канала, 0..255")
+        self.blc_b_spin.valueChanged.connect(self._blc_changed)
+        blc_bar.addWidget(QtWidgets.QLabel("B"))
+        blc_bar.addWidget(self.blc_b_spin)
+
+        blc_bar.addSpacing(12)
+        self.btn_blc_reset = QtWidgets.QPushButton("Сброс")
+        self.btn_blc_reset.setToolTip("Сбросить чёрный уровень в 0/0/0")
+        self.btn_blc_reset.clicked.connect(self._blc_reset)
+        blc_bar.addWidget(self.btn_blc_reset)
+
+        blc_bar.addStretch(1)
+        root.addLayout(blc_bar)
 
         diag_bar = QtWidgets.QHBoxLayout()
         self.clip_warn = QtWidgets.QCheckBox("Показывать пересвет")
@@ -1049,6 +1108,40 @@ class App(QtWidgets.QMainWindow):
         self._set_wb_ui(1000, 1000)
         self._send_wb()
 
+    # ---------------- Чёрный уровень (BLC) ----------------
+    def _send_blc(self):
+        if self.reader is not None:
+            r = self.blc_r_spin.value()
+            g = self.blc_g_spin.value()
+            b = self.blc_b_spin.value()
+            self.reader.send(f"set-black-level-{r},{g},{b}\n".encode("ascii"))
+
+    def _blc_changed(self, _value=None):
+        self._send_blc()
+
+    def _set_blc_ui(self, r, g, b):
+        widgets = (self.blc_r_spin, self.blc_g_spin, self.blc_b_spin)
+        for w in widgets:
+            w.blockSignals(True)
+        self.blc_r_spin.setValue(max(BLC_MIN, min(BLC_MAX, int(r))))
+        self.blc_g_spin.setValue(max(BLC_MIN, min(BLC_MAX, int(g))))
+        self.blc_b_spin.setValue(max(BLC_MIN, min(BLC_MAX, int(b))))
+        for w in widgets:
+            w.blockSignals(False)
+
+    def _blc_calibrate(self):
+        if self.reader is None:
+            return
+        self.btn_blc_cal.setEnabled(False)
+        for w in (self.blc_r_spin, self.blc_g_spin, self.blc_b_spin):
+            w.setEnabled(False)
+        self.status.setText("BLC: калибровка по сырым данным... (лучше накрыть объектив)")
+        self.reader.send(b"calibrate-black-level\n")
+
+    def _blc_reset(self):
+        self._set_blc_ui(BLC_DEFAULT_R, BLC_DEFAULT_G, BLC_DEFAULT_B)
+        self._send_blc()
+
     # ---------------- Авто-экспозиция / авто-WB ----------------
     def _auto_active(self):
         return self.ae_auto.isChecked() or self.awb_auto.isChecked()
@@ -1262,6 +1355,7 @@ class App(QtWidgets.QMainWindow):
         self._send_exposure(value)
         self._send_gain(self._ag_code() * 300)
         self._send_wb()
+        self._send_blc()
         self._send_sensor_mode()
         self._send_output_res()
         self._send_bit_depth()
@@ -1285,6 +1379,7 @@ class App(QtWidgets.QMainWindow):
         self._last_fid = None
         self._ae_hold = 0
         self._awb_hold = 0
+        self.btn_blc_cal.setEnabled(True)
 
     def _on_error(self, message):
         if self.reader is not None:
@@ -1293,6 +1388,22 @@ class App(QtWidgets.QMainWindow):
 
     # ---------------- Кадры ----------------
     def _on_frame(self, frame):
+        magic, fid, _w, _h, data = frame
+        if magic == b"BLK1":
+            self._last_fid = fid
+            self.btn_blc_cal.setEnabled(True)
+            for widget in (self.blc_r_spin, self.blc_g_spin, self.blc_b_spin):
+                widget.setEnabled(True)
+            if len(data) >= 4:
+                ok, r, g, b = data[0], data[1], data[2], data[3]
+                if ok:
+                    self._set_blc_ui(r, g, b)
+                    self.status.setText(f"BLC откалиброван: {r}/{g}/{b}")
+                else:
+                    self.status.setText(
+                        "BLC: сцена светлая — накройте объектив и повторите")
+            return
+
         self.frame = frame
         fid = frame[1]
         if self._last_fid is not None and fid != self._last_fid + 1:
@@ -1387,6 +1498,9 @@ class App(QtWidgets.QMainWindow):
 
         if clip:
             extra += f"   пересвет {clip_pct:.1f}%"
+        extra += (f"   BLC {self.blc_r_spin.value()}/"
+                  f"{self.blc_g_spin.value()}/"
+                  f"{self.blc_b_spin.value()}")
         self.view.set_image(self.qimage)
         self.status.setText(f"кадр {fid}   {w}x{h}   {self.fps:.1f} fps   {extra}")
 

@@ -19,6 +19,13 @@ struct IspTypes
         uint32_t blue;
     };
 
+    struct BlackLevel
+    {
+        uint8_t red = 0;
+        uint8_t green = 0;
+        uint8_t blue = 0;
+    };
+
     struct Config
     {
         uint16_t width = 0;
@@ -27,6 +34,7 @@ struct IspTypes
         Inp inp = Inp::Rggb;
         Out out = Out::Yuv420;
         WBGain wb;
+        BlackLevel blackLevel;
     };
 };
 
@@ -36,6 +44,10 @@ class IspBase : public IspTypes {
     bool configWhiteBalance(Config *config) { return self().configWhiteBalanceImpl(config); };
     bool enableWhiteBalance() { return self().enableWhiteBalanceImpl(); }
     bool disableWhiteBalance() { return self().disableWhiteBalanceImpl(); }
+
+    bool configBlackLevel(Config *config) { return self().configBlackLevelImpl(config); }
+    bool enableBlackLevel() { return self().enableBlackLevelImpl(); }
+    bool disableBlackLevel() { return self().disableBlackLevelImpl(); }
 
     bool configDemosaicing(Config *config) { return self().configDemosaicingImpl(config); }
     bool enableDemosaicing() { return self().enableDemosaicingImpl(); }

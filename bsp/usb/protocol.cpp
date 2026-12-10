@@ -124,6 +124,30 @@ void Protocol::StartJpegFrame(const uint8_t *data, uint32_t size, uint16_t width
     frameState_ = FrameState::SendHeader;
 }
 
+void Protocol::StartBlackLevelFrame(bool ok, uint8_t red, uint8_t green, uint8_t blue)
+{
+    if (frameState_ != FrameState::Idle)
+        return;
+
+    blackLevelData_[0] = ok ? 1u : 0u;
+    blackLevelData_[1] = red;
+    blackLevelData_[2] = green;
+    blackLevelData_[3] = blue;
+
+    header_.magic[0] = 'B';
+    header_.magic[1] = 'L';
+    header_.magic[2] = 'K';
+    header_.magic[3] = '1';
+    header_.width = 4;
+    header_.height = 1;
+    header_.size = sizeof(blackLevelData_);
+    header_.id = frameId_++;
+
+    frameData_ = blackLevelData_;
+    frameSize_ = sizeof(blackLevelData_);
+    frameState_ = FrameState::SendHeader;
+}
+
 Protocol::FrameStatus Protocol::PollFrame()
 {
     switch (frameState_) {
@@ -208,6 +232,14 @@ void Protocol::Dispatch(char *line, ProtocolHandler &handler)
         uint32_t v[3];
         if (ParseU32List(p, v, 3) && v[0] > 0 && v[1] > 0 && v[2] > 0)
             handler.OnWhiteBalance(v[0], v[1], v[2]);
+    } else if (StartsWith(start, "set-black-level-", p) || StartsWith(start, "set-blc-", p)) {
+        uint32_t v[3];
+        if (ParseU32List(p, v, 3) && v[0] <= 255 && v[1] <= 255 && v[2] <= 255)
+            handler.OnBlackLevel(v[0], v[1], v[2]);
+    } else if (StartsWith(start, "calibrate-black-level", p) ||
+               StartsWith(start, "set-blc-calibrate", p)) {
+        if (*SkipSpace(p) == '\0')
+            handler.OnBlackLevelCalibrate();
     } else if (StartsWith(start, "set-sensor-mode-", p)) {
         if (ParseU32Arg(p, value) && value <= 1)
             handler.OnSensorMode(uint8_t(value));

@@ -10,6 +10,7 @@ class Csi {
     static bool Init();
     static bool StartStream(uint32_t addr);
     static bool StartCapture(const DCMIPP_FullPlanarDstAddressTypeDef &a);
+    static bool StartCaptureContinuous(const DCMIPP_FullPlanarDstAddressTypeDef &a);
     static bool StopStream();
 
     /* Живое превью через pipe2: RGB565 прямо в framebuffer LCD. */

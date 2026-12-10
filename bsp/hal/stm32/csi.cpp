@@ -16,6 +16,14 @@ bool Csi::StartCapture(const DCMIPP_FullPlanarDstAddressTypeDef &a)
                                                &addr, DCMIPP_MODE_SNAPSHOT) == HAL_OK;
 }
 
+bool Csi::StartCaptureContinuous(const DCMIPP_FullPlanarDstAddressTypeDef &a)
+{
+    frameReady = false;
+    auto addr = a;
+    return HAL_DCMIPP_CSI_PIPE_FullPlanarStart(&hdcmipp, DCMIPP_PIPE1, DCMIPP_VIRTUAL_CHANNEL0,
+                                               &addr, DCMIPP_MODE_CONTINUOUS) == HAL_OK;
+}
+
 bool Csi::StartStream(uint32_t addr)
 {
     auto res = HAL_DCMIPP_CSI_PIPE_Start(&hdcmipp, DCMIPP_PIPE1, DCMIPP_VIRTUAL_CHANNEL0, addr,

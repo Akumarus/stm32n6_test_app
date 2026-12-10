@@ -96,6 +96,25 @@ class CameraCommandHandler : public ProtocolHandler {
         isp_.configWhiteBalance(&ispConfig);
     }
 
+    void OnBlackLevel(uint32_t red, uint32_t green, uint32_t blue) override
+    {
+        Isp::Config ispConfig = {};
+        ispConfig.blackLevel.red = uint8_t(red);
+        ispConfig.blackLevel.green = uint8_t(green);
+        ispConfig.blackLevel.blue = uint8_t(blue);
+        isp_.configBlackLevel(&ispConfig);
+        isp_.enableBlackLevel();
+    }
+
+    void OnBlackLevelCalibrate() override { pendingBlcCalibration_ = true; }
+
+    bool TakeBlackLevelCalibration()
+    {
+        const bool pending = pendingBlcCalibration_;
+        pendingBlcCalibration_ = false;
+        return pending;
+    }
+
     void OnSensorMode(uint8_t mode) override { pendingSensorMode_ = mode; }
 
     void OnOutputMode(uint8_t mode) override { pendingOutputMode_ = mode; }
@@ -124,6 +143,7 @@ class CameraCommandHandler : public ProtocolHandler {
     int pendingSensorMode_ = -1;
     int pendingBitDepth_ = -1;
     int pendingOutputMode_ = -1;
+    bool pendingBlcCalibration_ = false;
 };
 
 extern "C" int main(void)
@@ -155,6 +175,8 @@ extern "C" int main(void)
     isp.enableDemosaicing();
     isp.configWhiteBalance(&ispConfig);
     isp.enableWhiteBalance();
+    isp.configBlackLevel(&ispConfig);
+    isp.enableBlackLevel();
     isp.configRgb2Yuv();
     isp.enableRgb2Yuv();
 
@@ -219,6 +241,24 @@ extern "C" int main(void)
                 Error_Handler();
             imx335.SetStream(true);
             Csi::StartCapture(Planes());
+        }
+
+        if (!protocol.IsSending() && commands.TakeBlackLevelCalibration()) {
+            const OutputResolution raw = Protocol::ResolveOutput(outputMode, sensorMode);
+            uint8_t r = 0;
+            uint8_t g = 0;
+            uint8_t b = 0;
+
+            Csi::StopStream();
+            const bool started = Csi::StartCaptureContinuous(Planes());
+            bool ok = false;
+            if (started)
+                ok = isp.calibrateBlackLevel(raw.sensorWidth, raw.sensorHeight, bitDepth, &r, &g,
+                                             &b);
+            Csi::StopStream();
+            Csi::StartCapture(Planes());
+
+            protocol.StartBlackLevelFrame(ok, r, g, b);
         }
 
         if (Csi::IsReady() && !protocol.IsSending()) {

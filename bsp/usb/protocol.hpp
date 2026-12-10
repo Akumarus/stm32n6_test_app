@@ -8,6 +8,8 @@
      set-gain-<мдБ>                     — например set-gain-3000 (3.0 дБ)
      set-exposure-gain-<мкс>,<мдБ>      — экспозиция и усиление одним окном
      set-white-balance-<r>,<g>,<b>      — усиления x1000, например 1500,1000,1800
+     set-black-level-<r>,<g>,<b>        — чёрный уровень ISP, 0..255 на канал
+     calibrate-black-level              — один раз измерить BLC по сырой статистике
      set-sensor-mode-<0|1>              — 0 = 2592x1944, 1 = 1312x972 (binning)
      set-output-mode-<0..3>             — 0 = 640x480, 1 = HD, 2 = FullHD, 3 = 2K
      set-bit-depth-<10|12>              — битность сенсора
@@ -64,6 +66,8 @@ class ProtocolHandler {
     virtual void OnGain(uint32_t milliDb) = 0;
     virtual void OnExposureGain(uint32_t us, uint32_t milliDb) = 0;
     virtual void OnWhiteBalance(uint32_t rMilli, uint32_t gMilli, uint32_t bMilli) = 0;
+    virtual void OnBlackLevel(uint32_t red, uint32_t green, uint32_t blue) = 0;
+    virtual void OnBlackLevelCalibrate() = 0;
     virtual void OnSensorMode(uint8_t mode) = 0;
     virtual void OnOutputMode(uint8_t mode) = 0;
     virtual void OnBitDepth(uint8_t bits) = 0;
@@ -82,6 +86,9 @@ class Protocol {
 
     /* Подготавливает JPEG-кадр к отправке и формирует его заголовок. */
     void StartJpegFrame(const uint8_t *data, uint32_t size, uint16_t width, uint16_t height);
+
+    /* Ответ на калибровку BLC: magic BLK1, данные [ok, r, g, b]. */
+    void StartBlackLevelFrame(bool ok, uint8_t red, uint8_t green, uint8_t blue);
 
     /* Продвигает отправку кадра. Вызывать в главном цикле, пока IsSending(). */
     FrameStatus PollFrame();
@@ -111,6 +118,7 @@ class Protocol {
     FrameHeader header_{};
     const uint8_t *frameData_ = nullptr;
     uint32_t frameSize_ = 0;
+    uint8_t blackLevelData_[4] = {};
     FrameState frameState_ = FrameState::Idle;
     uint32_t frameId_ = 0;
 };
