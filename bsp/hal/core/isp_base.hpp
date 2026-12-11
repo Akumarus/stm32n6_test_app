@@ -1,5 +1,5 @@
 #pragma once
-#include "cstdint"
+#include <cstdint>
 
 struct IspTypes
 {
@@ -26,29 +26,42 @@ struct IspTypes
         uint8_t blue = 0;
     };
 
+    struct CropSize
+    {
+        uint32_t hStart;
+        uint32_t vStart;
+        uint32_t hSize;
+        uint32_t vSize;
+    };
+
+    struct DownSize
+    {
+        uint32_t hInp;
+        uint32_t vInp;
+        uint32_t hOut;
+        uint32_t vOut;
+    };
+
     struct Config
     {
-        uint16_t width = 0;
-        uint16_t height = 0;
+        uint16_t wInp = 0;
+        uint16_t hInp = 0;
+        uint32_t wOut = 0;
+        uint32_t hOut = 0;
         uint8_t bits = 10;
         Inp inp = Inp::Rggb;
-        Out out = Out::Yuv420;
+        Out fmt = Out::Yuv420;
         WBGain wb;
         BlackLevel blackLevel;
+        CropSize cs;
+        DownSize ds;
     };
 };
 
 template <class Derived>
 class IspBase : public IspTypes {
   public:
-    bool configWhiteBalance(Config *config) { return self().configWhiteBalanceImpl(config); };
-    bool enableWhiteBalance() { return self().enableWhiteBalanceImpl(); }
-    bool disableWhiteBalance() { return self().disableWhiteBalanceImpl(); }
-
-    bool configBlackLevel(Config *config) { return self().configBlackLevelImpl(config); }
-    bool enableBlackLevel() { return self().enableBlackLevelImpl(); }
-    bool disableBlackLevel() { return self().disableBlackLevelImpl(); }
-
+    /* Processing */
     bool configBadPixelRemoval(uint32_t strength)
     {
         return self().configBadPixelRemovalImpl(strength);
@@ -62,9 +75,27 @@ class IspBase : public IspTypes {
     bool badPixelAuto() { return self().badPixelAutoImpl(); }
     bool badPixelEnabled() { return self().badPixelEnabledImpl(); }
 
+    bool configBlackLevel(Config *config) { return self().configBlackLevelImpl(config); }
+    bool enableBlackLevel() { return self().enableBlackLevelImpl(); }
+    bool disableBlackLevel() { return self().disableBlackLevelImpl(); }
+
+    bool configWhiteBalance(Config *config) { return self().configWhiteBalanceImpl(config); };
+    bool enableWhiteBalance() { return self().enableWhiteBalanceImpl(); }
+    bool disableWhiteBalance() { return self().disableWhiteBalanceImpl(); }
+
     bool configDemosaicing(Config *config) { return self().configDemosaicingImpl(config); }
     bool enableDemosaicing() { return self().enableDemosaicingImpl(); }
     bool disableDemosaicing() { return self().disableDemosaicingImpl(); }
+
+    /* Post-processing */
+    bool configFormat(Config *config) { return self().configFormatImpl(config); }
+    bool configCrop(Config *config) { return self().configCropImpl(config); }
+    bool enableCrop() { return self().enableCropImpl(); }
+    bool disableCrop() { return self().disableCropImpl(); }
+
+    bool configDownsize(Config *config) { return self().configDownsizeImpl(config); }
+    bool enableDownsize() { return self().enableDownsizeImpl(); }
+    bool disableDownsize() { return self().disableDownsizeImpl(); }
 
     bool configRgb2Yuv() { return self().configRgb2YuvImpl(); }
     bool enableRgb2Yuv() { return self().enableRgb2YuvImpl(); }

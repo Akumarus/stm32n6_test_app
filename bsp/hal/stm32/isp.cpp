@@ -2,6 +2,7 @@
 #include "../macro.hpp"
 #include "stm32n6xx_hal.h"
 #include "stm32n6xx_hal_dcmipp.h"
+#include <cmath>
 
 bool Isp::configDemosaicingImpl(Config *config)
 {
@@ -312,7 +313,83 @@ bool Isp::badPixelAutoStepImpl(uint32_t gainMdb)
     return configBadPixelRemovalImpl(strength);
 }
 
-uint32_t Isp::toHalRgb(Isp::Inp inp)
+bool Isp::configCropImpl(Config *config)
+{
+    if (config == nullptr || config->cs.hSize == 0 || config->cs.vSize == 0)
+        return false;
+
+    DCMIPP_CropConfTypeDef crop = {};
+    crop.HStart = config->cs.hStart;
+    crop.VStart = config->cs.vStart;
+    crop.HSize = config->cs.hSize;
+    crop.VSize = config->cs.vSize;
+    crop.PipeArea = DCMIPP_POSITIVE_AREA;
+    RETURN_IF_FALSE(HAL_DCMIPP_PIPE_SetCropConfig(&hdcmipp, pipe, &crop) == HAL_OK);
+    return true;
+}
+
+bool Isp::enableCropImpl()
+{
+    RETURN_IF_FALSE(HAL_DCMIPP_PIPE_EnableCrop(&hdcmipp, pipe) == HAL_OK);
+    return true;
+}
+
+bool Isp::disableCropImpl()
+{
+    RETURN_IF_FALSE(HAL_DCMIPP_PIPE_DisableCrop(&hdcmipp, pipe) == HAL_OK);
+    return true;
+}
+
+bool Isp::configDownsizeImpl(Config *config)
+{
+    if (config == nullptr || config->ds.hOut == 0 || config->ds.vOut == 0 ||
+        config->ds.hInp == 0 || config->ds.vInp == 0)
+        return false;
+
+    /* Коэффициенты как в рабочем варианте Csi::SetVideoMode:
+       HSize/VSize — размер уже после downsize, а HDiv/VDiv считаются
+       из отношения вход/выход. */
+    DCMIPP_DownsizeTypeDef ds = {};
+    ds.HRatio = (uint32_t)(((float)config->ds.hInp / (float)config->ds.hOut) * 8192.F);
+    ds.VRatio = (uint32_t)(((float)config->ds.vInp / (float)config->ds.vOut) * 8192.F);
+    ds.HSize = config->ds.hOut;
+    ds.VSize = config->ds.vOut;
+    ds.HDivFactor =
+        (uint32_t)std::floor((1024.F * 8192.F - 1.F) / (float)ds.HRatio);
+    ds.VDivFactor =
+        (uint32_t)std::floor((1024.F * 8192.F - 1.F) / (float)ds.VRatio);
+    RETURN_IF_FALSE(HAL_DCMIPP_PIPE_SetDownsizeConfig(&hdcmipp, pipe, &ds) == HAL_OK);
+    return true;
+}
+
+bool Isp::enableDownsizeImpl()
+{
+    RETURN_IF_FALSE(HAL_DCMIPP_PIPE_EnableDownsize(&hdcmipp, pipe) == HAL_OK);
+    return true;
+}
+
+bool Isp::disableDownsizeImpl()
+{
+    RETURN_IF_FALSE(HAL_DCMIPP_PIPE_DisableDownsize(&hdcmipp, pipe) == HAL_OK);
+    return true;
+}
+
+bool Isp::configFormatImpl(Config *config)
+{
+    if (config == nullptr || config->wOut == 0)
+        return false;
+    if (config->fmt != Out::Rgb565 && config->fmt != Out::Yuv420)
+        return false;
+
+    DCMIPP_PipeConfTypeDef pc = {};
+    pc.FrameRate = DCMIPP_FRAME_RATE_ALL;
+    pc.PixelPipePitch = (config->fmt == Out::Rgb565) ? config->wOut * 2u : config->wOut;
+    pc.PixelPackerFormat = toHalFmt(config->fmt);
+    RETURN_IF_FALSE(HAL_DCMIPP_PIPE_SetConfig(&hdcmipp, pipe, &pc) == HAL_OK);
+    return true;
+}
+
+uint32_t Isp::toHalRgb(Inp inp)
 {
     switch (inp) {
         case Isp::Inp::Rggb: return DCMIPP_RAWBAYER_RGGB;
@@ -321,6 +398,16 @@ uint32_t Isp::toHalRgb(Isp::Inp inp)
         case Isp::Inp::Bggr: return DCMIPP_RAWBAYER_BGGR;
     }
     return DCMIPP_RAWBAYER_RGGB;
+}
+
+uint32_t Isp::toHalFmt(Out fmt)
+{
+    switch (fmt) {
+        case Out::Rgb565: return DCMIPP_PIXEL_PACKER_FORMAT_RGB565_1;
+        case Out::Yuv420: return DCMIPP_PIXEL_PACKER_FORMAT_YUV420_3;
+        default: return DCMIPP_PIXEL_PACKER_FORMAT_RGB565_1;
+    }
+    return DCMIPP_PIXEL_PACKER_FORMAT_RGB565_1;
 }
 
 Isp::ShiftMult Isp::gain2ShiftMult(uint32_t milli)

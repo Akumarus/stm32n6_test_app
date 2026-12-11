@@ -11,14 +11,7 @@ class Isp final : public IspBase<Isp> {
                              uint8_t *green, uint8_t *blue);
 
   private:
-    bool configWhiteBalanceImpl(Config *config);
-    bool enableWhiteBalanceImpl();
-    bool disableWhiteBalanceImpl();
-
-    bool configBlackLevelImpl(Config *config);
-    bool enableBlackLevelImpl();
-    bool disableBlackLevelImpl();
-
+    /* Processing */
     bool configBadPixelRemovalImpl(uint32_t strength);
     bool enableBadPixelRemovalImpl();
     bool disableBadPixelRemovalImpl();
@@ -29,9 +22,28 @@ class Isp final : public IspBase<Isp> {
     bool badPixelAutoImpl() { return badPixelAuto_; }
     bool badPixelEnabledImpl() { return badPixelEnabled_; }
 
+    bool configBlackLevelImpl(Config *config);
+    bool enableBlackLevelImpl();
+    bool disableBlackLevelImpl();
+
+    bool configWhiteBalanceImpl(Config *config);
+    bool enableWhiteBalanceImpl();
+    bool disableWhiteBalanceImpl();
+
     bool configDemosaicingImpl(Config *config);
     bool enableDemosaicingImpl();
     bool disableDemosaicingImpl();
+
+    /* Post-processing */
+    bool configFormatImpl(Config *config);
+
+    bool configCropImpl(Config *config);
+    bool enableCropImpl();
+    bool disableCropImpl();
+
+    bool configDownsizeImpl(Config *config);
+    bool enableDownsizeImpl();
+    bool disableDownsizeImpl();
 
     bool configRgb2YuvImpl();
     bool enableRgb2YuvImpl();
@@ -42,6 +54,7 @@ class Isp final : public IspBase<Isp> {
 
     static ShiftMult gain2ShiftMult(uint32_t milli);
     static uint32_t toHalRgb(Inp inp);
+    static uint32_t toHalFmt(Out out);
 
     DCMIPP_TypeDef *dcmipp;
     uint32_t pipe;

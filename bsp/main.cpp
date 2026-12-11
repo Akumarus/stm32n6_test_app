@@ -38,10 +38,7 @@ static void SetFrameSize(uint32_t w, uint32_t h)
     rawImageCLen = rawImageYLen / 4;
 }
 
-static uint32_t RawImageAddr()
-{
-    return uint32_t(uintptr_t(rawImage));
-}
+static uint32_t RawImageAddr() { return uint32_t(uintptr_t(rawImage)); }
 
 /* DCMIPP YUV420_3 = YV12: в памяти сначала Y, затем V, затем U.
    HAL называет эти адреса UAddress/VAddress, поэтому порядок сохраняем
@@ -64,6 +61,53 @@ static void ApplyVideoFormat(Isp &isp, VideoFormat format)
         isp.configRgb2Yuv();
         isp.enableRgb2Yuv();
     }
+}
+
+/* Заполняет post-processing часть Isp::Config под выбранное разрешение:
+   sensor → crop → downsize → packer (RGB565/YUV420). */
+static void FillVideoConfig(Isp::Config &cfg, const OutputResolution &res, VideoFormat format)
+{
+    cfg = {};
+    cfg.wInp = uint16_t(res.sensorWidth);
+    cfg.hInp = uint16_t(res.sensorHeight);
+    cfg.wOut = res.width;
+    cfg.hOut = res.height;
+    cfg.fmt = (format == VideoFormat::Rgb565) ? Isp::Out::Rgb565 : Isp::Out::Yuv420;
+
+    cfg.cs.hStart = 0;
+    cfg.cs.vStart = res.cropStart;
+    cfg.cs.hSize = res.sensorWidth;
+    cfg.cs.vSize = res.cropHeight;
+
+    cfg.ds.hInp = res.sensorWidth;
+    cfg.ds.vInp = res.cropHeight;
+    cfg.ds.hOut = res.width;
+    cfg.ds.vOut = res.height;
+}
+
+/* Настройка pipe1: YUV-конверсия + формат/питч + crop + downsize. */
+static bool ApplyIspVideoMode(Isp &isp, const OutputResolution &res, VideoFormat format)
+{
+    Isp::Config cfg = {};
+    FillVideoConfig(cfg, res, format);
+
+    ApplyVideoFormat(isp, format);
+
+    if (!isp.configFormat(&cfg))
+        return false;
+
+    if (res.cropHeight == res.sensorHeight) {
+        if (!isp.disableCrop())
+            return false;
+    } else {
+        if (!isp.configCrop(&cfg) || !isp.enableCrop())
+            return false;
+    }
+
+    if (!isp.configDownsize(&cfg) || !isp.enableDownsize())
+        return false;
+
+    return true;
 }
 
 static bool StartVideoCapture(VideoFormat format)
@@ -236,14 +280,12 @@ extern "C" int main(void)
 
     static Isp isp(DCMIPP, DCMIPP_PIPE1);
     Isp::Config ispConfig{};
-    ispConfig.width = 1920;
-    ispConfig.height = 1080;
     ispConfig.inp = Isp::Inp::Rggb;
-    ispConfig.out = Isp::Out::Rgb565;
     ispConfig.wb.red = 1930;
     ispConfig.wb.green = 1000;
     ispConfig.wb.blue = 1780;
     ispConfig.bits = 10;
+
     isp.configDemosaicing(&ispConfig);
     isp.enableDemosaicing();
     isp.configWhiteBalance(&ispConfig);
@@ -253,7 +295,6 @@ extern "C" int main(void)
     isp.configBadPixelRemoval(0);
     isp.enableBadPixelRemoval();
     isp.setBadPixelAuto(false);
-    ApplyVideoFormat(isp, videoFormat);
 
     /* Инициализация камеры imx335 */
     static Sccb<I2c1> sccb;
@@ -266,9 +307,10 @@ extern "C" int main(void)
     static Protocol protocol;
 
     static Jpeg jpeg;
-    SetFrameSize(640, 480);
+    const OutputResolution bootRes = Protocol::ResolveOutput(0, 0);
+    SetFrameSize(bootRes.width, bootRes.height);
 
-    if (!Csi::SetVideoMode(width, height, 2592, 1944, 0, 1944, videoFormat))
+    if (!ApplyIspVideoMode(isp, bootRes, videoFormat))
         Error_Handler();
     if (!jpeg.Init(width, height, 82, videoFormat))
         Error_Handler();
@@ -317,9 +359,8 @@ extern "C" int main(void)
             imx335.SetStream(false);
             imx335.SetMode(sensorMode, bitDepth);
             Csi::SetBitDepth(bitDepth);
-            ApplyVideoFormat(isp, videoFormat);
-            Csi::SetVideoMode(res.width, res.height, res.sensorWidth, res.sensorHeight,
-                              res.cropStart, res.cropHeight, videoFormat);
+            if (!ApplyIspVideoMode(isp, res, videoFormat))
+                Error_Handler();
             SetFrameSize(res.width, res.height);
             if (!jpeg.Init(res.width, res.height, 82, videoFormat))
                 Error_Handler();
