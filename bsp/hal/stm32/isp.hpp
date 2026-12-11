@@ -10,6 +10,12 @@ class Isp final : public IspBase<Isp> {
     bool calibrateBlackLevel(uint32_t width, uint32_t height, uint8_t bits, uint8_t *red,
                              uint8_t *green, uint8_t *blue);
 
+    /* Живое превью через pipe2: share + запуск/остановка.
+       Сама конфигурация — через configFormat/configCrop/configDownsize. */
+    bool enableShare();
+    bool enablePipe2(uint32_t addr);
+    bool disablePipe2();
+
   private:
     /* Processing */
     bool configBadPixelRemovalImpl(uint32_t strength);

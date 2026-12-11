@@ -63,51 +63,77 @@ static void ApplyVideoFormat(Isp &isp, VideoFormat format)
     }
 }
 
-/* Заполняет post-processing часть Isp::Config под выбранное разрешение:
-   sensor → crop → downsize → packer (RGB565/YUV420). */
-static void FillVideoConfig(Isp::Config &cfg, const OutputResolution &res, VideoFormat format)
+/* Заполняет post-processing часть Isp::Config:
+   вход → crop → downsize → packer. */
+static void FillModeConfig(Isp::Config &cfg, uint32_t inW, uint32_t inH, uint32_t outW,
+                           uint32_t outH, uint32_t cropStart, uint32_t cropSize, Isp::Out fmt)
 {
     cfg = {};
-    cfg.wInp = uint16_t(res.sensorWidth);
-    cfg.hInp = uint16_t(res.sensorHeight);
-    cfg.wOut = res.width;
-    cfg.hOut = res.height;
-    cfg.fmt = (format == VideoFormat::Rgb565) ? Isp::Out::Rgb565 : Isp::Out::Yuv420;
+    cfg.wInp = uint16_t(inW);
+    cfg.hInp = uint16_t(inH);
+    cfg.wOut = outW;
+    cfg.hOut = outH;
+    cfg.fmt = fmt;
 
     cfg.cs.hStart = 0;
-    cfg.cs.vStart = res.cropStart;
-    cfg.cs.hSize = res.sensorWidth;
-    cfg.cs.vSize = res.cropHeight;
+    cfg.cs.vStart = cropStart;
+    cfg.cs.hSize = inW;
+    cfg.cs.vSize = cropSize;
 
-    cfg.ds.hInp = res.sensorWidth;
-    cfg.ds.vInp = res.cropHeight;
-    cfg.ds.hOut = res.width;
-    cfg.ds.vOut = res.height;
+    cfg.ds.hInp = inW;
+    cfg.ds.vInp = cropSize;
+    cfg.ds.hOut = outW;
+    cfg.ds.vOut = outH;
 }
 
-/* Настройка pipe1: YUV-конверсия + формат/питч + crop + downsize. */
-static bool ApplyIspVideoMode(Isp &isp, const OutputResolution &res, VideoFormat format)
+/* Общий путь настройки любого pipe через Isp-примитивы. */
+static bool ApplyModeConfig(Isp &target, Isp::Config &cfg, bool useCrop)
 {
-    Isp::Config cfg = {};
-    FillVideoConfig(cfg, res, format);
-
-    ApplyVideoFormat(isp, format);
-
-    if (!isp.configFormat(&cfg))
+    if (!target.configFormat(&cfg))
         return false;
 
-    if (res.cropHeight == res.sensorHeight) {
-        if (!isp.disableCrop())
+    if (useCrop) {
+        if (!target.configCrop(&cfg) || !target.enableCrop())
             return false;
     } else {
-        if (!isp.configCrop(&cfg) || !isp.enableCrop())
+        if (!target.disableCrop())
             return false;
     }
 
-    if (!isp.configDownsize(&cfg) || !isp.enableDownsize())
+    if (!target.configDownsize(&cfg) || !target.enableDownsize())
         return false;
 
     return true;
+}
+
+/* pipe1: YUV-конверсия + формат/питч + crop + downsize. */
+static bool ApplyIspVideoMode(Isp &isp, const OutputResolution &res, VideoFormat format)
+{
+    Isp::Config cfg = {};
+    FillModeConfig(cfg, res.sensorWidth, res.sensorHeight, res.width, res.height, res.cropStart,
+                   res.cropHeight,
+                   format == VideoFormat::Rgb565 ? Isp::Out::Rgb565 : Isp::Out::Yuv420);
+
+    ApplyVideoFormat(isp, format);
+    return ApplyModeConfig(isp, cfg, res.cropHeight != res.sensorHeight);
+}
+
+/* pipe2: RGB565 для LCD, вертикальный кроп под соотношение сторон. */
+static bool ApplyPreviewMode(Isp &previewIsp, uint32_t outW, uint32_t outH, uint32_t inW,
+                             uint32_t inH)
+{
+    if (outW == 0 || outH == 0 || inW == 0 || inH == 0)
+        return false;
+
+    uint32_t cropH = uint32_t((uint64_t(inW) * outH + outW / 2u) / outW);
+    cropH = (cropH + 1u) & ~1u;
+    if (cropH > inH)
+        cropH = inH;
+    const uint32_t cropStart = ((inH - cropH) / 2u) & ~1u;
+
+    Isp::Config cfg = {};
+    FillModeConfig(cfg, inW, inH, outW, outH, cropStart, cropH, Isp::Out::Rgb565);
+    return ApplyModeConfig(previewIsp, cfg, cropH != inH);
 }
 
 static bool StartVideoCapture(VideoFormat format)
@@ -168,7 +194,6 @@ class CameraCommandHandler : public ProtocolHandler {
 
     void OnWhiteBalance(uint32_t rMilli, uint32_t gMilli, uint32_t bMilli) override
     {
-        // Csi::SetWhiteBalance(rMilli, gMilli, bMilli);
         Isp::Config ispConfig = {};
         ispConfig.wb.red = rMilli;
         ispConfig.wb.green = gMilli;
@@ -279,6 +304,7 @@ extern "C" int main(void)
     Csi::Init();
 
     static Isp isp(DCMIPP, DCMIPP_PIPE1);
+    static Isp previewIsp(DCMIPP, DCMIPP_PIPE2);
     Isp::Config ispConfig{};
     ispConfig.inp = Isp::Inp::Rggb;
     ispConfig.wb.red = 1930;
@@ -322,8 +348,12 @@ extern "C" int main(void)
     if (!Ui::Init())
         Error_Handler();
 
-    if (!Csi::StartPreview(uint32_t(uintptr_t(Display::FrameBuffer())), Display::Width,
-                           Display::Height, 2592, 1944))
+    if (!previewIsp.enableShare())
+        Error_Handler();
+    if (!ApplyPreviewMode(previewIsp, Display::Width, Display::Height, bootRes.sensorWidth,
+                          bootRes.sensorHeight))
+        Error_Handler();
+    if (!previewIsp.enablePipe2(uint32_t(uintptr_t(Display::FrameBuffer()))))
         Error_Handler();
     StartVideoCapture(videoFormat);
 
@@ -354,7 +384,7 @@ extern "C" int main(void)
 
             OutputResolution res = Protocol::ResolveOutput(outputMode, sensorMode);
 
-            // Csi::StopPreview();
+            // previewIsp.stopPreview();
             Csi::StopStream();
             imx335.SetStream(false);
             imx335.SetMode(sensorMode, bitDepth);

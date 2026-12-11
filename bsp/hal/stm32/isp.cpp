@@ -342,8 +342,8 @@ bool Isp::disableCropImpl()
 
 bool Isp::configDownsizeImpl(Config *config)
 {
-    if (config == nullptr || config->ds.hOut == 0 || config->ds.vOut == 0 ||
-        config->ds.hInp == 0 || config->ds.vInp == 0)
+    if (config == nullptr || config->ds.hOut == 0 || config->ds.vOut == 0 || config->ds.hInp == 0 ||
+        config->ds.vInp == 0)
         return false;
 
     /* Коэффициенты как в рабочем варианте Csi::SetVideoMode:
@@ -354,10 +354,8 @@ bool Isp::configDownsizeImpl(Config *config)
     ds.VRatio = (uint32_t)(((float)config->ds.vInp / (float)config->ds.vOut) * 8192.F);
     ds.HSize = config->ds.hOut;
     ds.VSize = config->ds.vOut;
-    ds.HDivFactor =
-        (uint32_t)std::floor((1024.F * 8192.F - 1.F) / (float)ds.HRatio);
-    ds.VDivFactor =
-        (uint32_t)std::floor((1024.F * 8192.F - 1.F) / (float)ds.VRatio);
+    ds.HDivFactor = (uint32_t)std::floor((1024.F * 8192.F - 1.F) / (float)ds.HRatio);
+    ds.VDivFactor = (uint32_t)std::floor((1024.F * 8192.F - 1.F) / (float)ds.VRatio);
     RETURN_IF_FALSE(HAL_DCMIPP_PIPE_SetDownsizeConfig(&hdcmipp, pipe, &ds) == HAL_OK);
     return true;
 }
@@ -372,6 +370,37 @@ bool Isp::disableDownsizeImpl()
 {
     RETURN_IF_FALSE(HAL_DCMIPP_PIPE_DisableDownsize(&hdcmipp, pipe) == HAL_OK);
     return true;
+}
+
+bool Isp::enableShare()
+{
+    if (pipe != DCMIPP_PIPE2)
+        return false;
+
+    /* pipe2 получает тот же поток CSI, что и pipe1. */
+    static bool shareEnabled = false;
+    if (shareEnabled)
+        return true;
+
+    RETURN_IF_FALSE(HAL_DCMIPP_PIPE_CSI_EnableShare(&hdcmipp, pipe) == HAL_OK);
+    shareEnabled = true;
+    return true;
+}
+
+bool Isp::enablePipe2(uint32_t addr)
+{
+    if (pipe != DCMIPP_PIPE2 || (addr & 0xFu) != 0)
+        return false;
+
+    return HAL_DCMIPP_CSI_PIPE_Start(&hdcmipp, pipe, DCMIPP_VIRTUAL_CHANNEL1, addr,
+                                     DCMIPP_MODE_CONTINUOUS) == HAL_OK;
+}
+
+bool Isp::disablePipe2()
+{
+    if (pipe != DCMIPP_PIPE2)
+        return false;
+    return HAL_DCMIPP_CSI_PIPE_Stop(&hdcmipp, pipe, DCMIPP_VIRTUAL_CHANNEL1) == HAL_OK;
 }
 
 bool Isp::configFormatImpl(Config *config)

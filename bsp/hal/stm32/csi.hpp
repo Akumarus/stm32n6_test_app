@@ -14,25 +14,16 @@ class Csi {
     static bool StartCaptureContinuous(const DCMIPP_FullPlanarDstAddressTypeDef &a);
     static bool StopStream();
 
-    /* Живое превью через pipe2: RGB565 прямо в framebuffer LCD. */
-    static bool StartPreview(uint32_t addr, uint32_t outW, uint32_t outH, uint32_t inW,
-                             uint32_t inH);
-    static bool StopPreview();
+    /* Живое превью через pipe2 вынесено в Isp: startPreview()/stopPreview(). */
 
-    /* 10 или 12 бит на входе CSI. */
     static bool SetBitDepth(uint8_t bits);
-
-    /* Баланс белого: усиления в тысячных долях (1000 = x1.0). */
-    static bool SetWhiteBalance(uint32_t rMilli, uint32_t gMilli, uint32_t bMilli);
 
     static void OnFrame() { frameReady = true; }
     static bool IsReady() { return frameReady; }
 
-    /* Счётчики кадров для OSD. Вызываются из прерываний DCMIPP/CSI. */
     static void OnPreviewFrame() { ++previewFrames; }
     static void OnSensorFrame() { ++sensorFrames; }
 
-    /* Забирает накопленное значение и обнуляет счётчик. */
     static uint32_t TakePreviewFrames() { return Take(previewFrames); }
     static uint32_t TakeSensorFrames() { return Take(sensorFrames); }
 
