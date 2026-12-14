@@ -136,16 +136,30 @@ static bool ApplyPreviewMode(Isp &previewIsp, uint32_t outW, uint32_t outH, uint
     return ApplyModeConfig(previewIsp, cfg, cropH != inH);
 }
 
-static bool StartVideoCapture(VideoFormat format)
+static bool StartVideoCapture(Csi &csi, VideoFormat format)
 {
-    return (format == VideoFormat::Rgb565) ? Csi::StartCaptureRgb(RawImageAddr())
-                                           : Csi::StartCapture(Planes());
+    if (format == VideoFormat::Rgb565) {
+        if (!csi.configAddress(RawImageAddr()))
+            return false;
+    } else {
+        DCMIPP_FullPlanarDstAddressTypeDef planes = Planes();
+        if (!csi.configAddress(&planes))
+            return false;
+    }
+    return csi.enableCapture();
 }
 
-static bool StartVideoStream(VideoFormat format)
+static bool StartVideoStream(Csi &csi, VideoFormat format)
 {
-    return (format == VideoFormat::Rgb565) ? Csi::StartStream(RawImageAddr())
-                                           : Csi::StartCaptureContinuous(Planes());
+    if (format == VideoFormat::Rgb565) {
+        if (!csi.configAddress(RawImageAddr()))
+            return false;
+    } else {
+        DCMIPP_FullPlanarDstAddressTypeDef planes = Planes();
+        if (!csi.configAddress(&planes))
+            return false;
+    }
+    return csi.enableStream();
 }
 
 /* VENC требует, чтобы входные и выходные буферы были в некэшируемой памяти:
@@ -302,6 +316,7 @@ extern "C" int main(void)
     I2c1::Init();
     Cdc::Init();
     Csi::Init();
+    static Csi csi(DCMIPP);
 
     static Isp isp(DCMIPP, DCMIPP_PIPE1);
     static Isp previewIsp(DCMIPP, DCMIPP_PIPE2);
@@ -355,7 +370,7 @@ extern "C" int main(void)
         Error_Handler();
     if (!previewIsp.enablePipe2(uint32_t(uintptr_t(Display::FrameBuffer()))))
         Error_Handler();
-    StartVideoCapture(videoFormat);
+    StartVideoCapture(csi, videoFormat);
 
     uint32_t encodedFrames = 0;
 
@@ -368,7 +383,7 @@ extern "C" int main(void)
             fpsTick = now;
             const uint32_t encodedFps = encodedFrames;
             encodedFrames = 0;
-            Ui::Update(Csi::TakePreviewFrames(), Csi::TakeSensorFrames(), encodedFps);
+            Ui::Update(Csi::TakePipe2Frames(), Csi::TakePipe1Frames(), encodedFps);
         }
 
         static uint32_t bprTick = HAL_GetTick();
@@ -385,17 +400,17 @@ extern "C" int main(void)
             OutputResolution res = Protocol::ResolveOutput(outputMode, sensorMode);
 
             // previewIsp.stopPreview();
-            Csi::StopStream();
+            csi.disableStream();
             imx335.SetStream(false);
             imx335.SetMode(sensorMode, bitDepth);
-            Csi::SetBitDepth(bitDepth);
+            csi.configBitDepth(bitDepth);
             if (!ApplyIspVideoMode(isp, res, videoFormat))
                 Error_Handler();
             SetFrameSize(res.width, res.height);
             if (!jpeg.Init(res.width, res.height, 82, videoFormat))
                 Error_Handler();
             imx335.SetStream(true);
-            StartVideoCapture(videoFormat);
+            StartVideoCapture(csi, videoFormat);
         }
 
         if (!protocol.IsSending() && commands.TakeBlackLevelCalibration()) {
@@ -404,14 +419,14 @@ extern "C" int main(void)
             uint8_t g = 0;
             uint8_t b = 0;
 
-            Csi::StopStream();
-            const bool started = StartVideoStream(videoFormat);
+            csi.disableStream();
+            const bool started = StartVideoStream(csi, videoFormat);
             bool ok = false;
             if (started)
                 ok = isp.calibrateBlackLevel(raw.sensorWidth, raw.sensorHeight, bitDepth, &r, &g,
                                              &b);
-            Csi::StopStream();
-            StartVideoCapture(videoFormat);
+            csi.disableStream();
+            StartVideoCapture(csi, videoFormat);
 
             protocol.StartBlackLevelFrame(ok, r, g, b);
         }
@@ -436,7 +451,7 @@ extern "C" int main(void)
                 uint8_t *u = v + rawImageCLen;
                 len = jpeg.Encode(y, u, v, jpgImage, jpgImageLen);
             }
-            StartVideoCapture(videoFormat);
+            StartVideoCapture(csi, videoFormat);
             if (len) {
                 ++encodedFrames;
                 protocol.StartJpegFrame(jpgImage, len, uint16_t(width), uint16_t(height));

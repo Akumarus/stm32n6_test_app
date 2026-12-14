@@ -1,4 +1,5 @@
 #include "csi.hpp"
+#include "../macro.hpp"
 
 bool Csi::Init()
 {
@@ -7,65 +8,96 @@ bool Csi::Init()
     return true;
 }
 
-bool Csi::StartCapture(const DCMIPP_FullPlanarDstAddressTypeDef &a)
-{
-    frameReady = false;
-    auto addr = a;
-    return HAL_DCMIPP_CSI_PIPE_FullPlanarStart(&hdcmipp, DCMIPP_PIPE1, DCMIPP_VIRTUAL_CHANNEL0,
-                                               &addr, DCMIPP_MODE_SNAPSHOT) == HAL_OK;
-}
-
-bool Csi::StartCaptureRgb(uint32_t addr)
-{
-    frameReady = false;
-    return HAL_DCMIPP_CSI_PIPE_Start(&hdcmipp, DCMIPP_PIPE1, DCMIPP_VIRTUAL_CHANNEL0, addr,
-                                     DCMIPP_MODE_SNAPSHOT) == HAL_OK;
-}
-
-bool Csi::StartCaptureContinuous(const DCMIPP_FullPlanarDstAddressTypeDef &a)
-{
-    frameReady = false;
-    auto addr = a;
-    return HAL_DCMIPP_CSI_PIPE_FullPlanarStart(&hdcmipp, DCMIPP_PIPE1, DCMIPP_VIRTUAL_CHANNEL0,
-                                               &addr, DCMIPP_MODE_CONTINUOUS) == HAL_OK;
-}
-
-bool Csi::StartStream(uint32_t addr)
-{
-    auto res = HAL_DCMIPP_CSI_PIPE_Start(&hdcmipp, DCMIPP_PIPE1, DCMIPP_VIRTUAL_CHANNEL0, addr,
-                                         DCMIPP_MODE_CONTINUOUS);
-    return (res == HAL_OK) ? true : false;
-}
-
-bool Csi::StopStream()
-{
-    auto res = HAL_DCMIPP_CSI_PIPE_Stop(&hdcmipp, DCMIPP_PIPE1, DCMIPP_VIRTUAL_CHANNEL0);
-    return (res == HAL_OK) ? true : false;
-}
-
-bool Csi::SetBitDepth(uint8_t bits)
+bool Csi::configBitDepth(uint8_t bits)
 {
     DCMIPP_CSI_PIPE_ConfTypeDef cfg = {};
     cfg.DataTypeMode = DCMIPP_DTMODE_DTIDA;
     cfg.DataTypeIDA = (bits == 12) ? DCMIPP_DT_RAW12 : DCMIPP_DT_RAW10;
     cfg.DataTypeIDB = cfg.DataTypeIDA;
 
-    if (HAL_DCMIPP_CSI_PIPE_SetConfig(&hdcmipp, DCMIPP_PIPE1, &cfg) != HAL_OK)
-        return false;
+    RETURN_IF_FALSE(HAL_DCMIPP_CSI_PIPE_SetConfig(&hdcmipp, DCMIPP_PIPE1, &cfg) == HAL_OK);
 
-    uint32_t fmt = (bits == 12) ? DCMIPP_CSI_DT_BPP12 : DCMIPP_CSI_DT_BPP10;
+    const uint32_t fmt = (bits == 12) ? DCMIPP_CSI_DT_BPP12 : DCMIPP_CSI_DT_BPP10;
     return HAL_DCMIPP_CSI_SetVCConfig(&hdcmipp, 0, fmt) == HAL_OK;
 }
+
+bool Csi::configAddress(uint32_t addr)
+{
+    singleAddr = addr;
+    bufferFormat = BufferFormat::Single;
+    return true;
+}
+
+bool Csi::configAddress(const DCMIPP_SemiPlanarDstAddressTypeDef *addr)
+{
+    if (addr == nullptr)
+        return false;
+
+    semiAddr = *addr;
+    bufferFormat = BufferFormat::SemiPlanar;
+    return true;
+}
+
+bool Csi::configAddress(const DCMIPP_FullPlanarDstAddressTypeDef *addr)
+{
+    if (addr == nullptr)
+        return false;
+
+    fullAddr = *addr;
+    bufferFormat = BufferFormat::FullPlanar;
+    return true;
+}
+
+template <uint32_t Mode>
+bool Csi::start()
+{
+    switch (bufferFormat) {
+        case BufferFormat::Single:
+            return HAL_DCMIPP_CSI_PIPE_Start(&hdcmipp, DCMIPP_PIPE1, DCMIPP_VIRTUAL_CHANNEL0,
+                                             singleAddr, Mode) == HAL_OK;
+
+        case BufferFormat::SemiPlanar:
+            return HAL_DCMIPP_CSI_PIPE_SemiPlanarStart(
+                       &hdcmipp, DCMIPP_PIPE1, DCMIPP_VIRTUAL_CHANNEL0, &semiAddr, Mode) == HAL_OK;
+
+        case BufferFormat::FullPlanar:
+            return HAL_DCMIPP_CSI_PIPE_FullPlanarStart(
+                       &hdcmipp, DCMIPP_PIPE1, DCMIPP_VIRTUAL_CHANNEL0, &fullAddr, Mode) == HAL_OK;
+
+        default: return false;
+    }
+}
+
+bool Csi::enableStreamImpl()
+{
+    frameReady = false;
+    return start<DCMIPP_MODE_CONTINUOUS>();
+}
+
+bool Csi::disableStreamImpl()
+{
+    return HAL_DCMIPP_CSI_PIPE_Stop(&hdcmipp, DCMIPP_PIPE1, DCMIPP_VIRTUAL_CHANNEL0) == HAL_OK;
+}
+
+bool Csi::enableCaptureImpl()
+{
+    frameReady = false;
+    return start<DCMIPP_MODE_SNAPSHOT>();
+}
+
+bool Csi::disableCaptureImpl() { return disableStreamImpl(); }
 
 extern "C" {
 
 void HAL_DCMIPP_PIPE_FrameEventCallback(DCMIPP_HandleTypeDef *hdcmipp, uint32_t Pipe)
 {
     (void)hdcmipp;
-    if (Pipe == DCMIPP_PIPE1) {
+    if (Pipe == DCMIPP_PIPE0) {
+        Csi::OnPipe0Frame();
+    } else if (Pipe == DCMIPP_PIPE1) {
         Csi::OnFrame();
     } else if (Pipe == DCMIPP_PIPE2) {
-        Csi::OnPreviewFrame();
+        Csi::OnPipe2Frame();
     }
 }
 
@@ -84,7 +116,7 @@ void HAL_DCMIPP_CSI_StartOfFrameEventCallback(DCMIPP_HandleTypeDef *h, uint32_t 
 {
     (void)h;
     if (vc == DCMIPP_VIRTUAL_CHANNEL0)
-        Csi::OnSensorFrame();
+        Csi::OnPipe1Frame();
 }
 void HAL_DCMIPP_CSI_EndOfFrameEventCallback(DCMIPP_HandleTypeDef *h, uint32_t vc)
 {
