@@ -16,14 +16,13 @@
     "set-bad-pixel-strength-<0..7>" — ручная агрессивность BPR
     "set-bad-pixel-auto-<0|1>"      — авто-петля BPR по BADCNT
     "get-bad-pixel"                 — статус BPR (кадр BPR1)
-    "set-sensor-mode-<0|1>"         — 0 = 2592x1944, 1 = 1312x972 (binning)
     "set-output-mode-<0..3>"        — выходное разрешение
     "set-bit-depth-<10|12>"         — битность сенсора
     "set-video-format-<0|1>"        — 0 = RGB565 (VENC делает RGB→YUV),
                                       1 = YUV420 (DCMIPP делает RGB→YUV)
 
-В списке портов показываются только ACM/USB устройства:
-ttyACM*, ttyUSB*, usbmodem*, usbserial*, COM* с USB VID/PID.
+В списке портов показываются только устройства с USB-подписью STM-CAM
+(строка продукта в USB-дескрипторе платы).
 
 pip install pyserial numpy pillow PySide6
 (также работает с PyQt6/PyQt5, если PySide6 не установлен)
@@ -74,6 +73,8 @@ SMOOTH = _qt_enum(QtCore.Qt, "TransformationMode.SmoothTransformation", "SmoothT
 IGNORED = _qt_enum(QtWidgets.QSizePolicy, "Policy.Ignored", "Ignored")
 FIXED = _qt_enum(QtWidgets.QSizePolicy, "Policy.Fixed", "Fixed")
 EXPANDING = _qt_enum(QtWidgets.QSizePolicy, "Policy.Expanding", "Expanding")
+SCROLLBAR_OFF = _qt_enum(QtCore.Qt, "ScrollBarPolicy.ScrollBarAlwaysOff",
+                         "ScrollBarAlwaysOff")
 RGB888 = _qt_enum(QtGui.QImage, "Format.Format_RGB888", "Format_RGB888")
 
 MAGICS = (b"FRM1", b"JPG1", b"BLK1", b"BPR1")
@@ -133,20 +134,28 @@ AUTO_TONE_SAT_TARGET = 0.36
 
 
 # --------------------------------------------------------------------------
-# Порты: только ACM и USB
+# Порты: ищем устройства по USB-подписи (iProduct)
 # --------------------------------------------------------------------------
-_ACM_USB_MARKERS = ("ttyacm", "ttyusb", "usbmodem", "usbserial", "usb")
+DEVICE_LABEL = "STM-CAM"
+_DEVICE_LABEL_LC = DEVICE_LABEL.lower()
 
 
-def _is_acm_or_usb(info):
-    dev = (info.device or "").lower()
-    hwid = (info.hwid or "").lower()
-    desc = (info.description or "").lower()
-    if any(k in dev for k in _ACM_USB_MARKERS):
-        return True
-    if getattr(info, "vid", None) is not None:      # USB VID/PID определён
-        return True
-    return "usb" in hwid or "acm" in hwid or "acm" in desc or "usb" in desc
+def _device_text(info):
+    """Собрать USB-метаданные устройства в одну строку для поиска подписи."""
+    parts = (
+        getattr(info, "product", None),
+        getattr(info, "manufacturer", None),
+        getattr(info, "description", None),
+        getattr(info, "interface", None),
+        getattr(info, "name", None),
+        info.device,
+        info.hwid,
+    )
+    return " ".join(str(p) for p in parts if p).lower()
+
+
+def _matches_label(info):
+    return _DEVICE_LABEL_LC in _device_text(info)
 
 
 def _port_priority(info):
@@ -157,7 +166,7 @@ def _port_priority(info):
 
 
 def list_ports():
-    ports = [p for p in serial.tools.list_ports.comports() if _is_acm_or_usb(p)]
+    ports = [p for p in serial.tools.list_ports.comports() if _matches_label(p)]
     return sorted(ports, key=_port_priority)
 
 
@@ -253,7 +262,7 @@ class Reader(QtCore.QThread):
 # --------------------------------------------------------------------------
 # Декодирование кадра
 # --------------------------------------------------------------------------
-def rgb565_to_rgb(data, w, h, gain):
+def rgb565_to_rgb(data, w, h):
     v = np.frombuffer(data, dtype="<u2").reshape(h, w)
     r = ((v >> 11) & 0x1F).astype(np.uint16)
     g = ((v >> 5) & 0x3F).astype(np.uint16)
@@ -261,7 +270,7 @@ def rgb565_to_rgb(data, w, h, gain):
     r = (r << 3) | (r >> 2)
     g = (g << 2) | (g >> 4)
     b = (b << 3) | (b >> 2)
-    rgb = np.dstack([r, g, b]) * gain
+    rgb = np.dstack([r, g, b])
     return np.clip(rgb, 0, 255).astype(np.uint8), int(v.min()), int(v.max())
 
 
@@ -377,9 +386,8 @@ class HistogramWidget(QtWidgets.QWidget):
             self.setMinimumSize(900, 520)
             self.setSizePolicy(EXPANDING, EXPANDING)
         else:
-            self.setFixedWidth(320)
-            self.setMinimumHeight(180)
-            self.setSizePolicy(FIXED, EXPANDING)
+            self.setFixedHeight(230)
+            self.setSizePolicy(EXPANDING, FIXED)
         self.setToolTip("Гистограмма яркости Y по текущему кадру (до UI-тона/гаммы)")
         self._data = None
 
@@ -549,7 +557,7 @@ class App(QtWidgets.QMainWindow):
     def __init__(self):
         super().__init__()
         self.setWindowTitle("IMX335 viewer (JPEG / RGB565)")
-        self.resize(960, 720)
+        self.resize(1440, 900)
 
         self.reader = None
         self.frame = None           # последний сырой кадр
@@ -596,81 +604,117 @@ class App(QtWidgets.QMainWindow):
         root.setContentsMargins(6, 6, 6, 6)
         root.setSpacing(6)
 
-        bar = QtWidgets.QHBoxLayout()
+        # Верхняя строка — только подключение к плате
+        top = QtWidgets.QHBoxLayout()
 
-        bar.addWidget(QtWidgets.QLabel("Порт (ACM/USB):"))
+        top.addWidget(QtWidgets.QLabel("Порт (STM-CAM):"))
         self.port_cb = PortCombo()
         self.port_cb.setMinimumWidth(220)
         self.port_cb.popup_about_to_show.connect(self._refresh_ports)
-        bar.addWidget(self.port_cb)
+        top.addWidget(self.port_cb)
 
         self.btn_refresh = QtWidgets.QPushButton("Обновить")
         self.btn_refresh.clicked.connect(self._refresh_ports)
-        bar.addWidget(self.btn_refresh)
+        top.addWidget(self.btn_refresh)
 
         self.btn_conn = QtWidgets.QPushButton("Подключиться")
         self.btn_conn.setCheckable(True)
         self.btn_conn.clicked.connect(self._toggle)
-        bar.addWidget(self.btn_conn)
+        top.addWidget(self.btn_conn)
 
-        bar.addSpacing(16)
-        bar.addWidget(QtWidgets.QLabel("Яркость x (RGB565):"))
-        self.gain = QtWidgets.QSlider(HORIZONTAL)
-        self.gain.setRange(10, 160)             # 1.0 .. 16.0
-        self.gain.setValue(10)
-        self.gain.setFixedWidth(140)
-        self.gain.valueChanged.connect(self._gain_changed)
-        bar.addWidget(self.gain)
-        self.gain_lbl = QtWidgets.QLabel("1.0")
-        self.gain_lbl.setFixedWidth(32)
-        bar.addWidget(self.gain_lbl)
+        top.addStretch(1)
+        root.addLayout(top)
 
-        bar.addStretch(1)
-        self.btn_save = QtWidgets.QPushButton("Сохранить")
-        self.btn_save.clicked.connect(self._save)
-        bar.addWidget(self.btn_save)
+        # Основная область: слева все настройки, справа изображение
+        main_row = QtWidgets.QHBoxLayout()
+        main_row.setSpacing(8)
+        root.addLayout(main_row, 1)
 
-        root.addLayout(bar)
+        side = QtWidgets.QWidget()
+        side_lay = QtWidgets.QVBoxLayout(side)
+        side_lay.setContentsMargins(0, 0, 0, 0)
+        side_lay.setSpacing(8)
 
-        exp_bar = QtWidgets.QHBoxLayout()
-        self.ae_auto = QtWidgets.QCheckBox("Авто")
+        def group(title):
+            box = QtWidgets.QGroupBox(title)
+            lay = QtWidgets.QVBoxLayout(box)
+            lay.setContentsMargins(8, 6, 8, 8)
+            lay.setSpacing(5)
+            side_lay.addWidget(box)
+            return lay
+
+        lay = group("Видео")
+
+        lay.addWidget(QtWidgets.QLabel("Выход:"))
+        self.out_res_cb = QtWidgets.QComboBox()
+        self.out_res_cb.addItem("640×480", 0)
+        self.out_res_cb.addItem("HD 1280×720", 1)
+        self.out_res_cb.addItem("FullHD 1920×1080", 2)
+        self.out_res_cb.addItem("2K 2560×1440", 3)
+        self.out_res_cb.setToolTip(
+            "Разрешение выхода pipe1. FullHD/2K используют PSRAM")
+        self.out_res_cb.currentIndexChanged.connect(self._output_res_changed)
+        lay.addWidget(self.out_res_cb)
+
+        lay.addWidget(QtWidgets.QLabel("Битность:"))
+        self.bit_depth_cb = QtWidgets.QComboBox()
+        self.bit_depth_cb.addItem("10 бит", 10)
+        self.bit_depth_cb.addItem("12 бит", 12)
+        self.bit_depth_cb.setToolTip("Битность сенсора (наружу всё равно JPEG 8 бит)")
+        self.bit_depth_cb.currentIndexChanged.connect(self._bit_depth_changed)
+        lay.addWidget(self.bit_depth_cb)
+
+        lay.addWidget(QtWidgets.QLabel("Формат:"))
+        self.video_format_cb = QtWidgets.QComboBox()
+        self.video_format_cb.addItem("RGB565 → VENC", 0)
+        self.video_format_cb.addItem("YUV420 → DCMIPP", 1)
+        self.video_format_cb.setToolTip(
+            "RGB565: DCMIPP отдаёт RGB, VENC сам делает RGB→YUV (полный диапазон). "
+            "YUV420: DCMIPP делает RGB→YUV, VENC кодирует готовые плоскости "
+            "(ограниченный диапазон 16…235).")
+        self.video_format_cb.currentIndexChanged.connect(self._video_format_changed)
+        lay.addWidget(self.video_format_cb)
+
+        lay = group("Экспозиция и усиление")
+        self.ae_auto = QtWidgets.QCheckBox("Авто (экспозиция и усиление)")
         self.ae_auto.setToolTip("Авто-экспозиция и усиление по средней яркости кадра")
         self.ae_auto.toggled.connect(self._toggle_ae)
-        exp_bar.addWidget(self.ae_auto)
-        exp_bar.addWidget(QtWidgets.QLabel("Экспозиция:"))
+        lay.addWidget(self.ae_auto)
+
+        lay.addWidget(QtWidgets.QLabel("Экспозиция, мкс:"))
+        row = QtWidgets.QHBoxLayout()
         self.exp_slider = QtWidgets.QSlider(HORIZONTAL)
         self.exp_slider.setRange(EXP_MIN_US, EXP_MAX_US)
         self.exp_slider.setSingleStep(1)
         self.exp_slider.setPageStep(100)
         self.exp_slider.setValue(EXP_DEFAULT_US)
-        self.exp_slider.setFixedWidth(240)
         self.exp_slider.setToolTip(
             "Экспозиция, мкс. Точное значение удобнее задавать в поле справа")
         self.exp_slider.valueChanged.connect(self._exp_slider_changed)
-        exp_bar.addWidget(self.exp_slider)
+        row.addWidget(self.exp_slider, 1)
 
         self.exp_spin = QtWidgets.QSpinBox()
         self.exp_spin.setRange(EXP_MIN_US, EXP_MAX_US)
         self.exp_spin.setSingleStep(1)
         self.exp_spin.setValue(EXP_DEFAULT_US)
         self.exp_spin.setSuffix(" мкс")
-        self.exp_spin.setFixedWidth(110)
+        self.exp_spin.setFixedWidth(100)
         self.exp_spin.setToolTip("Экспозиция IMX335, микросекунды")
         self.exp_spin.valueChanged.connect(self._exp_spin_changed)
-        exp_bar.addWidget(self.exp_spin)
+        row.addWidget(self.exp_spin)
+        lay.addLayout(row)
 
-        exp_bar.addSpacing(16)
-        exp_bar.addWidget(QtWidgets.QLabel("Усиление:"))
+        lay.addWidget(QtWidgets.QLabel("Усиление, дБ:"))
+        row = QtWidgets.QHBoxLayout()
         self.ag_slider = QtWidgets.QSlider(HORIZONTAL)
         self.ag_slider.setRange(AG_MIN_CODE, AG_MAX_CODE)
         self.ag_slider.setSingleStep(1)
         self.ag_slider.setPageStep(5)
         self.ag_slider.setValue(AG_DEFAULT_CODE)
-        self.ag_slider.setFixedWidth(160)
         self.ag_slider.setToolTip(
             "Аналоговое усиление, шаг 0.3 дБ — аппаратный минимум IMX335")
         self.ag_slider.valueChanged.connect(self._ag_slider_changed)
-        exp_bar.addWidget(self.ag_slider)
+        row.addWidget(self.ag_slider, 1)
 
         self.ag_spin = QtWidgets.QDoubleSpinBox()
         self.ag_spin.setRange(AG_MIN_CODE * AG_STEP_DB, AG_MAX_CODE * AG_STEP_DB)
@@ -681,26 +725,23 @@ class App(QtWidgets.QMainWindow):
         self.ag_spin.setFixedWidth(90)
         self.ag_spin.setToolTip("Аналоговое усиление IMX335, 0…30 дБ")
         self.ag_spin.valueChanged.connect(self._ag_spin_changed)
-        exp_bar.addWidget(self.ag_spin)
+        row.addWidget(self.ag_spin)
+        lay.addLayout(row)
 
-        exp_bar.addStretch(1)
-        root.addLayout(exp_bar)
-
-        wb_bar = QtWidgets.QHBoxLayout()
-        self.awb_auto = QtWidgets.QCheckBox("Авто")
+        lay = group("Баланс белого")
+        self.awb_auto = QtWidgets.QCheckBox("Авто (gray-world)")
         self.awb_auto.setToolTip("Авто-баланс белого (gray-world)")
         self.awb_auto.toggled.connect(self._toggle_awb)
-        wb_bar.addWidget(self.awb_auto)
-        wb_bar.addWidget(QtWidgets.QLabel("Баланс белого:"))
+        lay.addWidget(self.awb_auto)
 
-        wb_bar.addWidget(QtWidgets.QLabel("R"))
+        row = QtWidgets.QHBoxLayout()
+        row.addWidget(QtWidgets.QLabel("R"))
         self.wb_r_slider = QtWidgets.QSlider(HORIZONTAL)
         self.wb_r_slider.setRange(WB_MIN_MILLI, WB_MAX_MILLI)
         self.wb_r_slider.setValue(WB_DEFAULT_R_MILLI)
-        self.wb_r_slider.setFixedWidth(130)
         self.wb_r_slider.setToolTip("Усиление красного канала")
         self.wb_r_slider.valueChanged.connect(self._wb_r_slider_changed)
-        wb_bar.addWidget(self.wb_r_slider)
+        row.addWidget(self.wb_r_slider, 1)
 
         self.wb_r_spin = QtWidgets.QDoubleSpinBox()
         self.wb_r_spin.setRange(WB_MIN_MILLI / 1000.0, WB_MAX_MILLI / 1000.0)
@@ -708,20 +749,20 @@ class App(QtWidgets.QMainWindow):
         self.wb_r_spin.setSingleStep(0.05)
         self.wb_r_spin.setValue(WB_DEFAULT_R_MILLI / 1000.0)
         self.wb_r_spin.setSuffix(" ×")
-        self.wb_r_spin.setFixedWidth(85)
+        self.wb_r_spin.setFixedWidth(80)
         self.wb_r_spin.setToolTip("Усиление красного канала")
         self.wb_r_spin.valueChanged.connect(self._wb_r_spin_changed)
-        wb_bar.addWidget(self.wb_r_spin)
+        row.addWidget(self.wb_r_spin)
+        lay.addLayout(row)
 
-        wb_bar.addSpacing(16)
-        wb_bar.addWidget(QtWidgets.QLabel("B"))
+        row = QtWidgets.QHBoxLayout()
+        row.addWidget(QtWidgets.QLabel("B"))
         self.wb_b_slider = QtWidgets.QSlider(HORIZONTAL)
         self.wb_b_slider.setRange(WB_MIN_MILLI, WB_MAX_MILLI)
         self.wb_b_slider.setValue(WB_DEFAULT_B_MILLI)
-        self.wb_b_slider.setFixedWidth(130)
         self.wb_b_slider.setToolTip("Усиление синего канала")
         self.wb_b_slider.valueChanged.connect(self._wb_b_slider_changed)
-        wb_bar.addWidget(self.wb_b_slider)
+        row.addWidget(self.wb_b_slider, 1)
 
         self.wb_b_spin = QtWidgets.QDoubleSpinBox()
         self.wb_b_spin.setRange(WB_MIN_MILLI / 1000.0, WB_MAX_MILLI / 1000.0)
@@ -729,73 +770,68 @@ class App(QtWidgets.QMainWindow):
         self.wb_b_spin.setSingleStep(0.05)
         self.wb_b_spin.setValue(WB_DEFAULT_B_MILLI / 1000.0)
         self.wb_b_spin.setSuffix(" ×")
-        self.wb_b_spin.setFixedWidth(85)
+        self.wb_b_spin.setFixedWidth(80)
         self.wb_b_spin.setToolTip("Усиление синего канала")
         self.wb_b_spin.valueChanged.connect(self._wb_b_spin_changed)
-        wb_bar.addWidget(self.wb_b_spin)
+        row.addWidget(self.wb_b_spin)
+        lay.addLayout(row)
 
-        wb_bar.addSpacing(12)
-        self.btn_wb_reset = QtWidgets.QPushButton("Сброс")
+        self.btn_wb_reset = QtWidgets.QPushButton("Сбросить баланс белого")
         self.btn_wb_reset.setToolTip("Сбросить баланс белого: R=1.0, B=1.0")
         self.btn_wb_reset.clicked.connect(self._wb_reset)
-        wb_bar.addWidget(self.btn_wb_reset)
+        lay.addWidget(self.btn_wb_reset)
 
-        wb_bar.addStretch(1)
-        root.addLayout(wb_bar)
-
-        blc_bar = QtWidgets.QHBoxLayout()
+        lay = group("Чёрный уровень (BLC)")
         self.btn_blc_cal = QtWidgets.QPushButton("Калибровать BLC")
         self.btn_blc_cal.setToolTip(
             "Один раз измерить чёрный уровень по сырым данным DCMIPP "
             "(до BLC/экспозиции/WB). Лучше накрыть объектив или навести "
             "на тёмную сцену. Результат приходит с платы в ответе BLK1")
         self.btn_blc_cal.clicked.connect(self._blc_calibrate)
-        blc_bar.addWidget(self.btn_blc_cal)
-        blc_bar.addWidget(QtWidgets.QLabel("Чёрный уровень:"))
+        lay.addWidget(self.btn_blc_cal)
 
+        row = QtWidgets.QHBoxLayout()
         self.blc_r_spin = QtWidgets.QSpinBox()
         self.blc_r_spin.setRange(BLC_MIN, BLC_MAX)
         self.blc_r_spin.setValue(BLC_DEFAULT_R)
-        self.blc_r_spin.setFixedWidth(70)
+        self.blc_r_spin.setFixedWidth(60)
         self.blc_r_spin.setToolTip("Смещение красного канала, 0..255")
         self.blc_r_spin.valueChanged.connect(self._blc_changed)
-        blc_bar.addWidget(QtWidgets.QLabel("R"))
-        blc_bar.addWidget(self.blc_r_spin)
+        row.addWidget(QtWidgets.QLabel("R"))
+        row.addWidget(self.blc_r_spin)
 
         self.blc_g_spin = QtWidgets.QSpinBox()
         self.blc_g_spin.setRange(BLC_MIN, BLC_MAX)
         self.blc_g_spin.setValue(BLC_DEFAULT_G)
-        self.blc_g_spin.setFixedWidth(70)
+        self.blc_g_spin.setFixedWidth(60)
         self.blc_g_spin.setToolTip("Смещение зелёного канала, 0..255")
         self.blc_g_spin.valueChanged.connect(self._blc_changed)
-        blc_bar.addWidget(QtWidgets.QLabel("G"))
-        blc_bar.addWidget(self.blc_g_spin)
+        row.addWidget(QtWidgets.QLabel("G"))
+        row.addWidget(self.blc_g_spin)
 
         self.blc_b_spin = QtWidgets.QSpinBox()
         self.blc_b_spin.setRange(BLC_MIN, BLC_MAX)
         self.blc_b_spin.setValue(BLC_DEFAULT_B)
-        self.blc_b_spin.setFixedWidth(70)
+        self.blc_b_spin.setFixedWidth(60)
         self.blc_b_spin.setToolTip("Смещение синего канала, 0..255")
         self.blc_b_spin.valueChanged.connect(self._blc_changed)
-        blc_bar.addWidget(QtWidgets.QLabel("B"))
-        blc_bar.addWidget(self.blc_b_spin)
+        row.addWidget(QtWidgets.QLabel("B"))
+        row.addWidget(self.blc_b_spin)
+        row.addStretch(1)
+        lay.addLayout(row)
 
-        blc_bar.addSpacing(12)
-        self.btn_blc_reset = QtWidgets.QPushButton("Сброс")
+        self.btn_blc_reset = QtWidgets.QPushButton("Сбросить чёрный уровень")
         self.btn_blc_reset.setToolTip("Сбросить чёрный уровень в 0/0/0")
         self.btn_blc_reset.clicked.connect(self._blc_reset)
-        blc_bar.addWidget(self.btn_blc_reset)
+        lay.addWidget(self.btn_blc_reset)
 
-        blc_bar.addStretch(1)
-        root.addLayout(blc_bar)
-
-        bpr_bar = QtWidgets.QHBoxLayout()
-        self.bpr_enable = QtWidgets.QCheckBox("BPR")
+        lay = group("Bad pixel removal (BPR)")
+        self.bpr_enable = QtWidgets.QCheckBox("BPR включён")
         self.bpr_enable.setChecked(True)
         self.bpr_enable.setToolTip(
             "Bad pixel removal. Включать только для raw Bayer-потока")
         self.bpr_enable.toggled.connect(self._bpr_enable_changed)
-        bpr_bar.addWidget(self.bpr_enable)
+        lay.addWidget(self.bpr_enable)
 
         self.bpr_auto = QtWidgets.QCheckBox("Авто BPR")
         self.bpr_auto.setChecked(False)
@@ -804,9 +840,10 @@ class App(QtWidgets.QMainWindow):
             "агрессивный BPR не «исправлял» тонкие светлые линии и края. "
             "STRENGTH растёт только если BADCNT действительно больше нуля")
         self.bpr_auto.toggled.connect(self._bpr_auto_changed)
-        bpr_bar.addWidget(self.bpr_auto)
+        lay.addWidget(self.bpr_auto)
 
-        bpr_bar.addWidget(QtWidgets.QLabel("Сила BPR:"))
+        row = QtWidgets.QHBoxLayout()
+        row.addWidget(QtWidgets.QLabel("Сила BPR:"))
         self.bpr_strength = QtWidgets.QSpinBox()
         self.bpr_strength.setRange(0, 7)
         self.bpr_strength.setValue(0)
@@ -814,23 +851,22 @@ class App(QtWidgets.QMainWindow):
         self.bpr_strength.setToolTip("0 = высокая терпимость, 7 = агрессивно")
         self.bpr_strength.setEnabled(True)
         self.bpr_strength.valueChanged.connect(self._bpr_strength_changed)
-        bpr_bar.addWidget(self.bpr_strength)
+        row.addWidget(self.bpr_strength)
 
         self.bpr_bad_lbl = QtWidgets.QLabel("BADCNT: -")
         self.bpr_bad_lbl.setMinimumWidth(100)
-        bpr_bar.addWidget(self.bpr_bad_lbl)
+        row.addWidget(self.bpr_bad_lbl)
+        row.addStretch(1)
+        lay.addLayout(row)
 
-        bpr_bar.addStretch(1)
-        root.addLayout(bpr_bar)
-
-        diag_bar = QtWidgets.QHBoxLayout()
+        lay = group("Диагностика")
         self.clip_warn = QtWidgets.QCheckBox("Показывать пересвет")
         self.clip_warn.setToolTip(
             "Красит пиксели с яркостью ≥ 250 в малиновый — видно, что реально пересвечено")
-        diag_bar.addWidget(self.clip_warn)
+        lay.addWidget(self.clip_warn)
 
-        diag_bar.addSpacing(16)
-        diag_bar.addWidget(QtWidgets.QLabel("EV (авто):"))
+        row = QtWidgets.QHBoxLayout()
+        row.addWidget(QtWidgets.QLabel("EV (авто):"))
         self.ae_ev = QtWidgets.QDoubleSpinBox()
         self.ae_ev.setRange(-3.0, 3.0)
         self.ae_ev.setDecimals(1)
@@ -839,162 +875,134 @@ class App(QtWidgets.QMainWindow):
         self.ae_ev.setSuffix(" EV")
         self.ae_ev.setFixedWidth(90)
         self.ae_ev.setToolTip("Смещение целевой яркости авто-экспозиции")
-        diag_bar.addWidget(self.ae_ev)
+        row.addWidget(self.ae_ev)
+        row.addStretch(1)
+        lay.addLayout(row)
 
-        diag_bar.addSpacing(16)
-        diag_bar.addWidget(QtWidgets.QLabel("Антифликер:"))
+        row = QtWidgets.QHBoxLayout()
+        row.addWidget(QtWidgets.QLabel("Антифликер:"))
         self.flicker_cb = QtWidgets.QComboBox()
         self.flicker_cb.addItem("Выкл", 0)
         self.flicker_cb.addItem("50 Гц", 10000)
         self.flicker_cb.addItem("60 Гц", 8333)
         self.flicker_cb.setCurrentIndex(1)   # 50 Гц
-        self.flicker_cb.setFixedWidth(90)
         self.flicker_cb.setToolTip(
             "Антифликер для авто-экспозиции; ручная экспозиция не округляется")
         self.flicker_cb.currentIndexChanged.connect(self._flicker_changed)
-        diag_bar.addWidget(self.flicker_cb)
+        row.addWidget(self.flicker_cb, 1)
+        lay.addLayout(row)
 
-        diag_bar.addSpacing(16)
         self.hdr_cb = QtWidgets.QCheckBox("HDR (2 кадра)")
         self.hdr_cb.setToolTip(
             "Две экспозиции (длинная/короткая) и объединение в Python; fps ниже примерно вдвое")
         self.hdr_cb.toggled.connect(self._toggle_hdr)
-        diag_bar.addWidget(self.hdr_cb)
+        lay.addWidget(self.hdr_cb)
 
-        diag_bar.addStretch(1)
-        root.addLayout(diag_bar)
-
-        video_bar = QtWidgets.QHBoxLayout()
-
-        video_bar.addWidget(QtWidgets.QLabel("Выход:"))
-        self.out_res_cb = QtWidgets.QComboBox()
-        self.out_res_cb.addItem("640×480", 0)
-        self.out_res_cb.addItem("HD 1280×720", 1)
-        self.out_res_cb.addItem("FullHD 1920×1080", 2)
-        self.out_res_cb.addItem("2K 2560×1440", 3)
-        self.out_res_cb.setFixedWidth(220)
-        self.out_res_cb.setToolTip(
-            "Разрешение выхода pipe1. FullHD/2K используют PSRAM")
-        self.out_res_cb.currentIndexChanged.connect(self._output_res_changed)
-        video_bar.addWidget(self.out_res_cb)
-
-        video_bar.addSpacing(16)
-        video_bar.addWidget(QtWidgets.QLabel("Сенсор:"))
-        self.sensor_mode_cb = QtWidgets.QComboBox()
-        self.sensor_mode_cb.addItem("2592×1944", 0)
-        self.sensor_mode_cb.addItem("1312×972 (2×2 bin)", 1)
-        self.sensor_mode_cb.setFixedWidth(160)
-        self.sensor_mode_cb.setToolTip("Режим сенсора: полный или 2×2 binning")
-        self.sensor_mode_cb.currentIndexChanged.connect(self._sensor_mode_changed)
-        video_bar.addWidget(self.sensor_mode_cb)
-
-        video_bar.addSpacing(16)
-        video_bar.addWidget(QtWidgets.QLabel("Битность:"))
-        self.bit_depth_cb = QtWidgets.QComboBox()
-        self.bit_depth_cb.addItem("10 бит", 10)
-        self.bit_depth_cb.addItem("12 бит", 12)
-        self.bit_depth_cb.setFixedWidth(80)
-        self.bit_depth_cb.setToolTip("Битность сенсора (наружу всё равно JPEG 8 бит)")
-        self.bit_depth_cb.currentIndexChanged.connect(self._bit_depth_changed)
-        video_bar.addWidget(self.bit_depth_cb)
-
-        video_bar.addSpacing(16)
-        video_bar.addWidget(QtWidgets.QLabel("Формат:"))
-        self.video_format_cb = QtWidgets.QComboBox()
-        self.video_format_cb.addItem("RGB565 → VENC", 0)
-        self.video_format_cb.addItem("YUV420 → DCMIPP", 1)
-        self.video_format_cb.setFixedWidth(190)
-        self.video_format_cb.setToolTip(
-            "RGB565: DCMIPP отдаёт RGB, VENC сам делает RGB→YUV (полный диапазон). "
-            "YUV420: DCMIPP делает RGB→YUV, VENC кодирует готовые плоскости "
-            "(ограниченный диапазон 16…235).")
-        self.video_format_cb.currentIndexChanged.connect(self._video_format_changed)
-        video_bar.addWidget(self.video_format_cb)
-
-        video_bar.addStretch(1)
-        root.addLayout(video_bar)
-
-        tone_bar = QtWidgets.QHBoxLayout()
+        lay = group("Тон изображения")
         self.auto_tone_cb = QtWidgets.QCheckBox("Авто-тон")
         self.auto_tone_cb.setToolTip(
             "Автоматически подбирает уровни, гамму и насыщенность по кадру")
         self.auto_tone_cb.toggled.connect(self._toggle_auto_tone)
-        tone_bar.addWidget(self.auto_tone_cb)
-        tone_bar.addSpacing(12)
-        tone_bar.addWidget(QtWidgets.QLabel("Тени:"))
+        lay.addWidget(self.auto_tone_cb)
+
+        row = QtWidgets.QHBoxLayout()
+        row.addWidget(QtWidgets.QLabel("Тени:"))
         self.shadows = QtWidgets.QSlider(HORIZONTAL)
         self.shadows.setRange(0, 100)
         self.shadows.setValue(0)
-        self.shadows.setFixedWidth(180)
         self.shadows.setToolTip("Подъём теней/средних тонов, света не трогаем")
         self.shadows.valueChanged.connect(self._tone_changed)
-        tone_bar.addWidget(self.shadows)
+        row.addWidget(self.shadows, 1)
         self.shadows_lbl = QtWidgets.QLabel("0")
         self.shadows_lbl.setFixedWidth(28)
-        tone_bar.addWidget(self.shadows_lbl)
+        row.addWidget(self.shadows_lbl)
+        lay.addLayout(row)
 
-        tone_bar.addSpacing(20)
-        tone_bar.addWidget(QtWidgets.QLabel("Яркость:"))
+        row = QtWidgets.QHBoxLayout()
+        row.addWidget(QtWidgets.QLabel("Яркость:"))
         self.brightness = QtWidgets.QSlider(HORIZONTAL)
         self.brightness.setRange(50, 200)      # 0.5 .. 2.0
         self.brightness.setValue(100)
-        self.brightness.setFixedWidth(180)
         self.brightness.setToolTip("Общая яркость изображения")
         self.brightness.valueChanged.connect(self._tone_changed)
-        tone_bar.addWidget(self.brightness)
+        row.addWidget(self.brightness, 1)
         self.brightness_lbl = QtWidgets.QLabel("1.00")
         self.brightness_lbl.setFixedWidth(36)
-        tone_bar.addWidget(self.brightness_lbl)
+        row.addWidget(self.brightness_lbl)
+        lay.addLayout(row)
 
-        tone_bar.addSpacing(20)
-        tone_bar.addWidget(QtWidgets.QLabel("Цвет:"))
+        row = QtWidgets.QHBoxLayout()
+        row.addWidget(QtWidgets.QLabel("Цвет:"))
         self.saturation = QtWidgets.QSlider(HORIZONTAL)
         self.saturation.setRange(0, 200)       # 0.0 .. 2.0
         self.saturation.setValue(100)
-        self.saturation.setFixedWidth(160)
         self.saturation.setToolTip("Насыщенность цвета (1.0 = без изменений)")
         self.saturation.valueChanged.connect(self._tone_changed)
-        tone_bar.addWidget(self.saturation)
+        row.addWidget(self.saturation, 1)
         self.saturation_lbl = QtWidgets.QLabel("1.00")
         self.saturation_lbl.setFixedWidth(36)
-        tone_bar.addWidget(self.saturation_lbl)
+        row.addWidget(self.saturation_lbl)
+        lay.addLayout(row)
 
-        tone_bar.addSpacing(12)
-        self.btn_tone_reset = QtWidgets.QPushButton("Сброс")
+        self.btn_tone_reset = QtWidgets.QPushButton("Сбросить тон")
         self.btn_tone_reset.setToolTip("Вернуть нейтральные тени/яркость/цвет")
         self.btn_tone_reset.clicked.connect(self._tone_reset)
-        tone_bar.addWidget(self.btn_tone_reset)
+        lay.addWidget(self.btn_tone_reset)
 
-        tone_bar.addStretch(1)
-        root.addLayout(tone_bar)
+        side_lay.addStretch(1)
 
-        view_row = QtWidgets.QHBoxLayout()
+        scroll = QtWidgets.QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setHorizontalScrollBarPolicy(SCROLLBAR_OFF)
+        scroll.setWidget(side)
+        scroll.setFixedWidth(380)
+        main_row.addWidget(scroll)
+
+        right = QtWidgets.QWidget()
+        right_lay = QtWidgets.QVBoxLayout(right)
+        right_lay.setContentsMargins(0, 0, 0, 0)
+        right_lay.setSpacing(6)
+
         self.view = ImageView()
-        view_row.addWidget(self.view, 1)
+        right_lay.addWidget(self.view, 1)
 
-        hist_col = QtWidgets.QVBoxLayout()
+        hist_controls = QtWidgets.QHBoxLayout()
         self.btn_hist = QtWidgets.QPushButton("Открыть график")
         self.btn_hist.setToolTip("Открыть большую гистограмму в отдельном окне")
         self.btn_hist.clicked.connect(self._open_histogram_window)
-        hist_col.addWidget(self.btn_hist)
-        self.hist = HistogramWidget()
-        hist_col.addWidget(self.hist, 1)
-        view_row.addLayout(hist_col)
+        hist_controls.addWidget(self.btn_hist)
 
-        root.addLayout(view_row, 1)
+        self.btn_hist_toggle = QtWidgets.QPushButton("Скрыть гистограмму")
+        self.btn_hist_toggle.setCheckable(True)
+        self.btn_hist_toggle.setChecked(True)
+        self.btn_hist_toggle.toggled.connect(self._toggle_histogram)
+        hist_controls.addWidget(self.btn_hist_toggle)
+        hist_controls.addStretch(1)
+        right_lay.addLayout(hist_controls)
+
+        self.hist = HistogramWidget()
+        right_lay.addWidget(self.hist)
+        main_row.addWidget(right, 1)
 
         self.status = QtWidgets.QLabel("Не подключено")
         self.status.setContentsMargins(4, 0, 4, 0)
-        root.addWidget(self.status)
-
-    def _gain(self):
-        return self.gain.value() / 10.0
+        bottom = QtWidgets.QHBoxLayout()
+        bottom.addWidget(self.status, 1)
+        self.btn_save = QtWidgets.QPushButton("Сохранить кадр")
+        self.btn_save.clicked.connect(self._save)
+        bottom.addWidget(self.btn_save)
+        root.addLayout(bottom)
 
     def _on_histogram(self, data):
         self._last_hist_data = data
         self.hist.set_data(data)
         if self.hist_window is not None:
             self.hist_window.set_data(data)
+
+    def _toggle_histogram(self, visible):
+        self.hist.setVisible(visible)
+        self.btn_hist_toggle.setText(
+            "Скрыть гистограмму" if visible else "Показать гистограмму")
 
     def _open_histogram_window(self):
         if self.hist_window is None:
@@ -1132,8 +1140,8 @@ class App(QtWidgets.QMainWindow):
         return max(EXP_MIN_US, min(EXP_MAX_US, int(us)))
 
     def _update_exposure_step(self):
-        # 1 строка сенсора: ~7 мкс в полном режиме, ~4 мкс в binning
-        step = 4 if int(self.sensor_mode_cb.currentData() or 0) else 7
+        # 1 строка сенсора в полном режиме ~7 мкс
+        step = 7
         self.exp_spin.setSingleStep(step)
         self.exp_slider.setSingleStep(step)
 
@@ -1310,39 +1318,6 @@ class App(QtWidgets.QMainWindow):
                 self._hdr_count = HDR_SETTLE_FRAMES
                 self._set_exposure_value(self._hdr_long_us)
                 self._send_exposure(self._hdr_long_us)
-
-    # ---------------- Режим сенсора ----------------
-    def _send_sensor_mode(self):
-        if self.reader is not None:
-            mode = int(self.sensor_mode_cb.currentData() or 0)
-            self.reader.send(f"set-sensor-mode-{mode}\n".encode("ascii"))
-
-    def _sensor_mode_changed(self, _index):
-        # После смены режима авто-экспозиции нужно заново сойтись
-        self._ae_luma = None
-        self._ae_hi = None
-        self._ae_last = 0.0
-        self._ae_hold = AE_SETTLE_FRAMES
-        self._awb_last = 0.0
-        self._awb_hold = AWB_SETTLE_FRAMES
-        self._at_ready = False
-        self._update_out_res_availability()
-        self._update_exposure_step()
-        self._send_sensor_mode()
-        if self.hdr_cb.isChecked():
-            self._hdr_restart()
-
-    def _update_out_res_availability(self):
-        binning = int(self.sensor_mode_cb.currentData() or 0) == 1
-        for idx in (2, 3):
-            try:
-                item = self.out_res_cb.model().item(idx)
-                if item is not None:
-                    item.setEnabled(not binning)
-            except Exception:
-                pass
-        if binning and int(self.out_res_cb.currentData() or 0) > 1:
-            self.out_res_cb.setCurrentIndex(1)
 
     # ---------------- Выходное разрешение / битность ----------------
     def _send_output_res(self):
@@ -1598,7 +1573,7 @@ class App(QtWidgets.QMainWindow):
         self._awb_last = 0.0
         self._awb_hold = AWB_SETTLE_FRAMES
 
-    def _process_auto(self, rgb, display_gain=1.0):
+    def _process_auto(self, rgb):
         if not self._auto_active():
             return
 
@@ -1618,12 +1593,9 @@ class App(QtWidgets.QMainWindow):
         b = small[..., 2]
         lum = 0.299 * r + 0.587 * g + 0.114 * b
 
-        gain = max(float(display_gain), 1e-3)
-        lum_stat = lum / gain
-
         if ae and self._ae_hold == 0 and now - self._ae_last >= AE_INTERVAL:
-            mean = float(lum_stat.mean())
-            p_hi = float(np.percentile(lum_stat, AE_HIGHLIGHT_PCT))
+            mean = float(lum.mean())
+            p_hi = float(np.percentile(lum, AE_HIGHLIGHT_PCT))
             self._ae_luma = (mean if self._ae_luma is None else
                              (1.0 - AE_EMA_ALPHA) * self._ae_luma +
                              AE_EMA_ALPHA * mean)
@@ -1634,7 +1606,7 @@ class App(QtWidgets.QMainWindow):
             self._auto_exposure_step(self._ae_luma, self._ae_hi)
 
         if awb and self._awb_hold == 0 and now - self._awb_last >= AWB_INTERVAL:
-            mask = (lum_stat > AWB_MIN_LUMA) & (lum_stat < AWB_MAX_LUMA)
+            mask = (lum > AWB_MIN_LUMA) & (lum < AWB_MAX_LUMA)
             if int(mask.sum()) >= 50:
                 mr = float(r[mask].mean())
                 mg = float(g[mask].mean())
@@ -1727,7 +1699,8 @@ class App(QtWidgets.QMainWindow):
         if self.reader is None:
             self.btn_conn.setEnabled(bool(ports))
             if not ports:
-                self.status.setText("Не найдено ACM/USB портов (ttyACM / ttyUSB / COM-USB)")
+                self.status.setText(
+                    "Не найдено устройств STM-CAM (проверьте USB и прошивку)")
 
     # ---------------- Подключение ----------------
     def _toggle(self):
@@ -1737,7 +1710,7 @@ class App(QtWidgets.QMainWindow):
         port = self.port_cb.currentData()
         if not port:
             self.btn_conn.setChecked(False)
-            QtWidgets.QMessageBox.warning(self, "Порт", "Выберите ACM/USB порт")
+            QtWidgets.QMessageBox.warning(self, "Порт", "Выберите порт STM-CAM")
             return
         self._connect(port)
 
@@ -1769,7 +1742,6 @@ class App(QtWidgets.QMainWindow):
             self._send_bpr_strength()
         self._bpr_last = 0.0
         self._request_bpr_status()
-        self._send_sensor_mode()
         self._send_output_res()
         self._send_bit_depth()
         self._send_video_format()
@@ -1855,7 +1827,6 @@ class App(QtWidgets.QMainWindow):
         magic, fid, w, h, data = self.frame
         stats_rgb = None
         hist_rgb = None
-        display_gain = 1.0
         clip = self.clip_warn.isChecked()
         clip_pct = 0.0
         hdr = self.hdr_cb.isChecked()
@@ -1891,8 +1862,7 @@ class App(QtWidgets.QMainWindow):
                     stats_rgb = arr
                 extra = f"JPEG {len(data) // 1024} KB"
             else:
-                display_gain = self._gain()
-                rgb, mn, mx = rgb565_to_rgb(data, w, h, display_gain)
+                rgb, mn, mx = rgb565_to_rgb(data, w, h)
                 hist_rgb = rgb
                 if hdr:
                     self._publish_histogram(hist_rgb)
@@ -1927,7 +1897,7 @@ class App(QtWidgets.QMainWindow):
         self._publish_histogram(hist_rgb)
 
         if stats_rgb is not None:
-            self._process_auto(stats_rgb, display_gain)
+            self._process_auto(stats_rgb)
 
         if clip:
             extra += f"   пересвет {clip_pct:.1f}%"
@@ -1936,12 +1906,6 @@ class App(QtWidgets.QMainWindow):
                   f"{self.blc_b_spin.value()}")
         self.view.set_image(self.qimage)
         self.status.setText(f"кадр {fid}   {w}x{h}   {self.fps:.1f} fps   {extra}")
-
-    def _gain_changed(self, _value):
-        self.gain_lbl.setText(f"{self._gain():.1f}")
-        if (self.frame is not None and self.frame[0] == b"FRM1"
-                and not self.hdr_cb.isChecked()):
-            self._render()
 
     # ---------------- Сохранение ----------------
     def _save(self):
