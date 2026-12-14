@@ -227,6 +227,24 @@ class CameraCommandHandler : public ProtocolHandler {
 
     void OnBlackLevelCalibrate() override { pendingBlcCalibration_ = true; }
 
+    void OnContrastEnable(bool on) override
+    {
+        if (on)
+            isp_.enableContrast();
+        else
+            isp_.disableContrast();
+    }
+
+    void OnContrastLut(const uint32_t *lum) override
+    {
+        if (lum == nullptr)
+            return;
+        Isp::Config ispConfig = {};
+        for (uint8_t i = 0; i < 9; ++i)
+            ispConfig.contrast.lum[i] = uint8_t(lum[i] > 63u ? 63u : lum[i]);
+        isp_.configContrast(&ispConfig);
+    }
+
     void OnBadPixelEnable(bool on) override
     {
         if (on)

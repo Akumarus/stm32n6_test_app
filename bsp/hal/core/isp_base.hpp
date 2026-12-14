@@ -26,6 +26,11 @@ struct IspTypes
         uint8_t blue = 0;
     };
 
+    struct Contrast
+    {
+        uint8_t lum[9] = {16, 16, 16, 16, 16, 16, 16, 16, 16};
+    };
+
     struct CropSize
     {
         uint32_t hStart;
@@ -53,6 +58,7 @@ struct IspTypes
         Out fmt = Out::Yuv420;
         WBGain wb;
         BlackLevel blackLevel;
+        Contrast contrast;
         CropSize cs;
         DownSize ds;
     };
@@ -78,6 +84,10 @@ class IspBase : public IspTypes {
     bool configBlackLevel(Config *config) { return self().configBlackLevelImpl(config); }
     bool enableBlackLevel() { return self().enableBlackLevelImpl(); }
     bool disableBlackLevel() { return self().disableBlackLevelImpl(); }
+
+    bool configContrast(Config *config) { return self().configContrastImpl(config); }
+    bool enableContrast() { return self().enableContrastImpl(); }
+    bool disableContrast() { return self().disableContrastImpl(); }
 
     bool configWhiteBalance(Config *config) { return self().configWhiteBalanceImpl(config); };
     bool enableWhiteBalance() { return self().enableWhiteBalanceImpl(); }

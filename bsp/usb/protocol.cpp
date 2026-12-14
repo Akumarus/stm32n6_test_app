@@ -264,6 +264,18 @@ void Protocol::Dispatch(char *line, ProtocolHandler &handler)
                StartsWith(start, "set-blc-calibrate", p)) {
         if (*SkipSpace(p) == '\0')
             handler.OnBlackLevelCalibrate();
+    } else if (StartsWith(start, "set-contrast-enable-", p)) {
+        if (ParseU32Arg(p, value) && value <= 1)
+            handler.OnContrastEnable(value != 0);
+    } else if (StartsWith(start, "set-contrast-lut-", p)) {
+        uint32_t v[9];
+        if (ParseU32List(p, v, 9)) {
+            bool valid = true;
+            for (uint32_t i = 0; i < 9; ++i)
+                valid = valid && v[i] <= 63u;
+            if (valid)
+                handler.OnContrastLut(v);
+        }
     } else if (StartsWith(start, "set-bad-pixel-enable-", p) ||
                StartsWith(start, "set-bpr-enable-", p)) {
         if (ParseU32Arg(p, value) && value <= 1)

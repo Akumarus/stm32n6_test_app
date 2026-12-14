@@ -10,6 +10,8 @@
      set-white-balance-<r>,<g>,<b>      — усиления x1000, например 1500,1000,1800
      set-black-level-<r>,<g>,<b>        — чёрный уровень ISP, 0..255 на канал
      calibrate-black-level              — один раз измерить BLC по сырой статистике
+     set-contrast-enable-<0|1>          — включить/выключить Contrast enhancement
+     set-contrast-lut-<l0>,...,<l8>     — 9 коэффициентов LUT 0..63 (16 = 1x)
      set-bad-pixel-enable-<0|1>         — включить/выключить BPR
      set-bad-pixel-strength-<0..7>      — ручная агрессивность BPR
      set-bad-pixel-auto-<0|1>           — авто-петля BPR по BADCNT
@@ -74,6 +76,8 @@ class ProtocolHandler {
     virtual void OnWhiteBalance(uint32_t rMilli, uint32_t gMilli, uint32_t bMilli) = 0;
     virtual void OnBlackLevel(uint32_t red, uint32_t green, uint32_t blue) = 0;
     virtual void OnBlackLevelCalibrate() = 0;
+    virtual void OnContrastEnable(bool on) = 0;
+    virtual void OnContrastLut(const uint32_t *lum) = 0;
     virtual void OnBadPixelEnable(bool on) = 0;
     virtual void OnBadPixelStrength(uint32_t strength) = 0;
     virtual void OnBadPixelAuto(bool on) = 0;

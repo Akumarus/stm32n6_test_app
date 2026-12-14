@@ -32,6 +32,10 @@ class Isp final : public IspBase<Isp> {
     bool enableBlackLevelImpl();
     bool disableBlackLevelImpl();
 
+    bool configContrastImpl(Config *config);
+    bool enableContrastImpl();
+    bool disableContrastImpl();
+
     bool configWhiteBalanceImpl(Config *config);
     bool enableWhiteBalanceImpl();
     bool disableWhiteBalanceImpl();

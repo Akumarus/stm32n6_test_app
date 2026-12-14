@@ -121,6 +121,51 @@ bool Isp::disableBlackLevelImpl()
     return true;
 }
 
+bool Isp::configContrastImpl(Config *config)
+{
+    if (config == nullptr || pipe != DCMIPP_PIPE1)
+        return false;
+
+    /* DCMIPP хранит LUMx в 6 битах (0..63); в комментариях HAL ошибочно
+       указано 0..31. Значения вне диапазона безопасно прижимаем. */
+    const auto lum = [](uint8_t value) -> uint8_t {
+        return value > 0x3Fu ? 0x3Fu : value;
+    };
+
+    DCMIPP_ContrastConfTypeDef contrast{};
+    contrast.LUM_0 = lum(config->contrast.lum[0]);
+    contrast.LUM_32 = lum(config->contrast.lum[1]);
+    contrast.LUM_64 = lum(config->contrast.lum[2]);
+    contrast.LUM_96 = lum(config->contrast.lum[3]);
+    contrast.LUM_128 = lum(config->contrast.lum[4]);
+    contrast.LUM_160 = lum(config->contrast.lum[5]);
+    contrast.LUM_192 = lum(config->contrast.lum[6]);
+    contrast.LUM_224 = lum(config->contrast.lum[7]);
+    contrast.LUM_256 = lum(config->contrast.lum[8]);
+
+    RETURN_IF_FALSE(HAL_DCMIPP_PIPE_SetISPCtrlContrastConfig(&hdcmipp, DCMIPP_PIPE1, &contrast) ==
+                    HAL_OK);
+    return true;
+}
+
+bool Isp::enableContrastImpl()
+{
+    if (pipe != DCMIPP_PIPE1)
+        return false;
+
+    RETURN_IF_FALSE(HAL_DCMIPP_PIPE_EnableISPCtrlContrast(&hdcmipp, DCMIPP_PIPE1) == HAL_OK);
+    return true;
+}
+
+bool Isp::disableContrastImpl()
+{
+    if (pipe != DCMIPP_PIPE1)
+        return false;
+
+    RETURN_IF_FALSE(HAL_DCMIPP_PIPE_DisableISPCtrlContrast(&hdcmipp, DCMIPP_PIPE1) == HAL_OK);
+    return true;
+}
+
 bool Isp::calibrateBlackLevel(uint32_t width, uint32_t height, uint8_t bits, uint8_t *red,
                               uint8_t *green, uint8_t *blue)
 {

@@ -12,6 +12,8 @@
     "set-white-balance-<r>,<g>,<b>" — баланс белого (усиления x1000)
     "set-black-level-<r>,<g>,<b>"   — чёрный уровень ISP, 0..255 на канал
     "calibrate-black-level"         — измерить BLC по сырым данным DCMIPP
+    "set-contrast-enable-<0|1>"     — включить/выключить Contrast enhancement
+    "set-contrast-lut-<l0>,...,<l8>" — 9 коэффициентов LUT 0..63 (16 = 1x)
     "set-bad-pixel-enable-<0|1>"    — включить/выключить BPR
     "set-bad-pixel-strength-<0..7>" — ручная агрессивность BPR
     "set-bad-pixel-auto-<0|1>"      — авто-петля BPR по BADCNT
@@ -122,6 +124,25 @@ BLC_MAX = 255
 BLC_DEFAULT_R = 0
 BLC_DEFAULT_G = 0
 BLC_DEFAULT_B = 0
+
+# Контраст (DCMIPP Contrast enhancement): 9 коэффициентов LUT, 0..63.
+# Входы: 0, 32, 64, 96, 128, 160, 192, 224, 256.
+# 8 = 0.5x, 16 = 1x, 32 = 2x.
+CONTRAST_MIN = 0
+CONTRAST_MAX = 63
+CONTRAST_UNITY = 16
+CONTRAST_INPUTS = (0, 32, 64, 96, 128, 160, 192, 224, 256)
+CONTRAST_DEFAULT = (CONTRAST_UNITY,) * 9
+CONTRAST_EXAMPLE = (32, 32, 32, 27, 23, 20, 18, 17, 16)
+CONTRAST_PRESETS = (
+    ("1× (нейтральный)", CONTRAST_DEFAULT),
+    ("2× (пример из RM)", CONTRAST_EXAMPLE),
+    ("Мягкий 1.5×", (24, 24, 24, 21, 19, 18, 17, 16, 16)),
+    ("Средний 2.5×", (40, 40, 40, 33, 27, 23, 20, 18, 16)),
+    ("Сильный 3×", (48, 48, 48, 38, 31, 26, 22, 19, 16)),
+    ("Тени 4×", (63, 58, 45, 34, 27, 22, 19, 17, 16)),
+    ("Средние тона 2×", (16, 20, 26, 32, 32, 26, 21, 18, 16)),
+)
 
 # Софт-HDR: две экспозиции (длинная/короткая) и объединение в Python
 HDR_SETTLE_FRAMES = 4
@@ -825,6 +846,54 @@ class App(QtWidgets.QMainWindow):
         self.btn_blc_reset.clicked.connect(self._blc_reset)
         lay.addWidget(self.btn_blc_reset)
 
+        lay = group("Контраст (DCMIPP)")
+        self.contrast_enable = QtWidgets.QCheckBox("Контраст включён")
+        self.contrast_enable.setToolTip(
+            "Contrast enhancement DCMIPP pipe1: нелинейное усиление яркости по LUT")
+        self.contrast_enable.toggled.connect(self._contrast_enable_changed)
+        lay.addWidget(self.contrast_enable)
+
+        lay.addWidget(QtWidgets.QLabel(
+            "LUT: вход 0…256 → усиление (8=0.5×, 16=1×, 32=2×)"))
+        grid = QtWidgets.QGridLayout()
+        grid.setHorizontalSpacing(4)
+        grid.setVerticalSpacing(4)
+        self.contrast_spins = []
+        for i in range(9):
+            spin = QtWidgets.QSpinBox()
+            spin.setRange(CONTRAST_MIN, CONTRAST_MAX)
+            spin.setValue(CONTRAST_UNITY)
+            spin.setFixedWidth(52)
+            spin.setToolTip(
+                f"LUM{i} для входа {CONTRAST_INPUTS[i]}: "
+                "8 = 0.5×, 16 = 1×, 32 = 2×")
+            spin.valueChanged.connect(self._contrast_changed)
+            self.contrast_spins.append(spin)
+            r = i // 3
+            c = (i % 3) * 2
+            grid.addWidget(QtWidgets.QLabel(str(CONTRAST_INPUTS[i])), r, c)
+            grid.addWidget(spin, r, c + 1)
+        lay.addLayout(grid)
+
+        row = QtWidgets.QHBoxLayout()
+        row.addWidget(QtWidgets.QLabel("Шаблон:"))
+        self.contrast_preset_cb = QtWidgets.QComboBox()
+        self.contrast_preset_cb.addItem("Пользовательский", -1)
+        for idx, (name, _lut) in enumerate(CONTRAST_PRESETS):
+            self.contrast_preset_cb.addItem(name, idx)
+        self.contrast_preset_cb.setCurrentIndex(1)   # 1× (нейтральный)
+        self.contrast_preset_cb.setToolTip(
+            "Готовые кривые LUT; ручная правка любого поля переводит в «Пользовательский»")
+        self.contrast_preset_cb.currentIndexChanged.connect(
+            self._contrast_preset_changed)
+        row.addWidget(self.contrast_preset_cb, 1)
+        self.btn_contrast_reset = QtWidgets.QPushButton("1×")
+        self.btn_contrast_reset.setToolTip("Все LUM = 16 (без усиления)")
+        self.btn_contrast_reset.setFixedWidth(44)
+        self.btn_contrast_reset.clicked.connect(self._contrast_reset)
+        row.addWidget(self.btn_contrast_reset)
+        lay.addLayout(row)
+
         lay = group("Bad pixel removal (BPR)")
         self.bpr_enable = QtWidgets.QCheckBox("BPR включён")
         self.bpr_enable.setChecked(True)
@@ -1469,6 +1538,54 @@ class App(QtWidgets.QMainWindow):
         self._set_blc_ui(BLC_DEFAULT_R, BLC_DEFAULT_G, BLC_DEFAULT_B)
         self._send_blc()
 
+    # ---------------- Контраст (DCMIPP) ----------------
+    def _contrast_lut(self):
+        return [spin.value() for spin in self.contrast_spins]
+
+    def _send_contrast_enable(self):
+        if self.reader is not None:
+            value = 1 if self.contrast_enable.isChecked() else 0
+            self.reader.send(f"set-contrast-enable-{value}\n".encode("ascii"))
+
+    def _send_contrast_lut(self):
+        if self.reader is not None:
+            lut = ",".join(str(v) for v in self._contrast_lut())
+            self.reader.send(f"set-contrast-lut-{lut}\n".encode("ascii"))
+
+    def _contrast_enable_changed(self, _checked):
+        self._send_contrast_enable()
+
+    def _contrast_changed(self, _value=None):
+        # Ручная правка LUT — это уже пользовательский шаблон.
+        self._set_contrast_preset_index(0)
+        self._send_contrast_lut()
+
+    def _set_contrast_ui(self, values):
+        if len(values) != len(self.contrast_spins):
+            return
+        for spin, value in zip(self.contrast_spins, values):
+            spin.blockSignals(True)
+            spin.setValue(max(CONTRAST_MIN, min(CONTRAST_MAX, int(value))))
+            spin.blockSignals(False)
+
+    def _set_contrast_preset_index(self, index):
+        self.contrast_preset_cb.blockSignals(True)
+        self.contrast_preset_cb.setCurrentIndex(index)
+        self.contrast_preset_cb.blockSignals(False)
+
+    def _contrast_preset_changed(self, index):
+        preset = self.contrast_preset_cb.itemData(index)
+        if preset is None or int(preset) < 0:
+            return
+        values = CONTRAST_PRESETS[int(preset)][1]
+        self._set_contrast_ui(values)
+        self._send_contrast_lut()
+
+    def _contrast_reset(self):
+        self._set_contrast_ui(CONTRAST_DEFAULT)
+        self._set_contrast_preset_index(self.contrast_preset_cb.findData(0))
+        self._send_contrast_lut()
+
     # ---------------- Bad pixel removal (BPR) ----------------
     def _send_bpr_enable(self):
         if self.reader is not None:
@@ -1735,6 +1852,8 @@ class App(QtWidgets.QMainWindow):
         self._send_gain(self._ag_code() * 300)
         self._send_wb()
         self._send_blc()
+        self._send_contrast_lut()
+        self._send_contrast_enable()
         self._send_bpr_enable()
         if self.bpr_auto.isChecked():
             self._send_bpr_auto()
