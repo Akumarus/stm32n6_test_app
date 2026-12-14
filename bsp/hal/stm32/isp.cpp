@@ -166,6 +166,24 @@ bool Isp::disableContrastImpl()
     return true;
 }
 
+bool Isp::enableGammaImpl()
+{
+    if (pipe != DCMIPP_PIPE1 && pipe != DCMIPP_PIPE2)
+        return false;
+
+    RETURN_IF_FALSE(HAL_DCMIPP_PIPE_EnableGammaConversion(&hdcmipp, pipe) == HAL_OK);
+    return true;
+}
+
+bool Isp::disableGammaImpl()
+{
+    if (pipe != DCMIPP_PIPE1 && pipe != DCMIPP_PIPE2)
+        return false;
+
+    RETURN_IF_FALSE(HAL_DCMIPP_PIPE_DisableGammaConversion(&hdcmipp, pipe) == HAL_OK);
+    return true;
+}
+
 bool Isp::calibrateBlackLevel(uint32_t width, uint32_t height, uint8_t bits, uint8_t *red,
                               uint8_t *green, uint8_t *blue)
 {

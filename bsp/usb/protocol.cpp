@@ -276,6 +276,9 @@ void Protocol::Dispatch(char *line, ProtocolHandler &handler)
             if (valid)
                 handler.OnContrastLut(v);
         }
+    } else if (StartsWith(start, "set-gamma-enable-", p)) {
+        if (ParseU32Arg(p, value) && value <= 1)
+            handler.OnGammaEnable(value != 0);
     } else if (StartsWith(start, "set-bad-pixel-enable-", p) ||
                StartsWith(start, "set-bpr-enable-", p)) {
         if (ParseU32Arg(p, value) && value <= 1)

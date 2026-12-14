@@ -245,6 +245,14 @@ class CameraCommandHandler : public ProtocolHandler {
         isp_.configContrast(&ispConfig);
     }
 
+    void OnGammaEnable(bool on) override
+    {
+        if (on)
+            isp_.enableGamma();
+        else
+            isp_.disableGamma();
+    }
+
     void OnBadPixelEnable(bool on) override
     {
         if (on)

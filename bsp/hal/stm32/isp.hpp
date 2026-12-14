@@ -59,7 +59,8 @@ class Isp final : public IspBase<Isp> {
     bool enableRgb2YuvImpl();
     bool disableRgb2YuvImpl();
 
-    bool setGammaImpl(bool on);
+    bool enableGammaImpl();
+    bool disableGammaImpl();
     bool setCcmImpl();
 
     static ShiftMult gain2ShiftMult(uint32_t milli);

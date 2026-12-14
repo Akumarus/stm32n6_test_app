@@ -111,6 +111,9 @@ class IspBase : public IspTypes {
     bool enableRgb2Yuv() { return self().enableRgb2YuvImpl(); }
     bool disableRgb2Yuv() { return self().disableRgb2YuvImpl(); }
 
+    bool enableGamma() { return self().enableGammaImpl(); }
+    bool disableGamma() { return self().disableGammaImpl(); }
+
     IspBase() = default;
     ~IspBase() = default;
 

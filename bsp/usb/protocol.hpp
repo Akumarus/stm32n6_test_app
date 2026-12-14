@@ -12,6 +12,7 @@
      calibrate-black-level              — один раз измерить BLC по сырой статистике
      set-contrast-enable-<0|1>          — включить/выключить Contrast enhancement
      set-contrast-lut-<l0>,...,<l8>     — 9 коэффициентов LUT 0..63 (16 = 1x)
+     set-gamma-enable-<0|1>             — включить/выключить gamma 2.2 (sRGB)
      set-bad-pixel-enable-<0|1>         — включить/выключить BPR
      set-bad-pixel-strength-<0..7>      — ручная агрессивность BPR
      set-bad-pixel-auto-<0|1>           — авто-петля BPR по BADCNT
@@ -78,6 +79,7 @@ class ProtocolHandler {
     virtual void OnBlackLevelCalibrate() = 0;
     virtual void OnContrastEnable(bool on) = 0;
     virtual void OnContrastLut(const uint32_t *lum) = 0;
+    virtual void OnGammaEnable(bool on) = 0;
     virtual void OnBadPixelEnable(bool on) = 0;
     virtual void OnBadPixelStrength(uint32_t strength) = 0;
     virtual void OnBadPixelAuto(bool on) = 0;

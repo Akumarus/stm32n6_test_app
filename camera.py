@@ -14,6 +14,7 @@
     "calibrate-black-level"         — измерить BLC по сырым данным DCMIPP
     "set-contrast-enable-<0|1>"     — включить/выключить Contrast enhancement
     "set-contrast-lut-<l0>,...,<l8>" — 9 коэффициентов LUT 0..63 (16 = 1x)
+    "set-gamma-enable-<0|1>"        — включить/выключить gamma 2.2 (sRGB)
     "set-bad-pixel-enable-<0|1>"    — включить/выключить BPR
     "set-bad-pixel-strength-<0..7>" — ручная агрессивность BPR
     "set-bad-pixel-auto-<0|1>"      — авто-петля BPR по BADCNT
@@ -146,12 +147,6 @@ CONTRAST_PRESETS = (
 
 # Софт-HDR: две экспозиции (длинная/короткая) и объединение в Python
 HDR_SETTLE_FRAMES = 4
-
-# Авто-тон: автоматические уровни/гамма/насыщенность по кадру
-AUTO_TONE_INTERVAL = 0.5
-AUTO_TONE_EMA = 0.2
-AUTO_TONE_TARGET_MEDIAN = 0.47
-AUTO_TONE_SAT_TARGET = 0.36
 
 
 # --------------------------------------------------------------------------
@@ -409,7 +404,7 @@ class HistogramWidget(QtWidgets.QWidget):
         else:
             self.setFixedHeight(230)
             self.setSizePolicy(EXPANDING, FIXED)
-        self.setToolTip("Гистограмма яркости Y по текущему кадру (до UI-тона/гаммы)")
+        self.setToolTip("Гистограмма яркости Y по текущему кадру")
         self._data = None
 
     def set_data(self, data):
@@ -600,12 +595,6 @@ class App(QtWidgets.QMainWindow):
         self._hdr_last_qimage = None
         self._hdr_long_us = 20000
         self._hdr_short_us = 10000
-        self._at_lo = 0.0
-        self._at_hi = 1.0
-        self._at_gamma = 1.0
-        self._at_sat = 1.0
-        self._at_last = 0.0
-        self._at_ready = False
         self.hist_window = None
         self._last_hist_data = None
 
@@ -894,6 +883,14 @@ class App(QtWidgets.QMainWindow):
         row.addWidget(self.btn_contrast_reset)
         lay.addLayout(row)
 
+        lay = group("Гамма (sRGB)")
+        self.gamma_enable = QtWidgets.QCheckBox("Гамма 2.2 включена")
+        self.gamma_enable.setToolTip(
+            "DCMIPP Gamma conversion: статическая гамма 2.2 по sRGB "
+            "(7-сегментная линейная аппроксимация), сжимает света")
+        self.gamma_enable.toggled.connect(self._gamma_enable_changed)
+        lay.addWidget(self.gamma_enable)
+
         lay = group("Bad pixel removal (BPR)")
         self.bpr_enable = QtWidgets.QCheckBox("BPR включён")
         self.bpr_enable.setChecked(True)
@@ -966,57 +963,6 @@ class App(QtWidgets.QMainWindow):
             "Две экспозиции (длинная/короткая) и объединение в Python; fps ниже примерно вдвое")
         self.hdr_cb.toggled.connect(self._toggle_hdr)
         lay.addWidget(self.hdr_cb)
-
-        lay = group("Тон изображения")
-        self.auto_tone_cb = QtWidgets.QCheckBox("Авто-тон")
-        self.auto_tone_cb.setToolTip(
-            "Автоматически подбирает уровни, гамму и насыщенность по кадру")
-        self.auto_tone_cb.toggled.connect(self._toggle_auto_tone)
-        lay.addWidget(self.auto_tone_cb)
-
-        row = QtWidgets.QHBoxLayout()
-        row.addWidget(QtWidgets.QLabel("Тени:"))
-        self.shadows = QtWidgets.QSlider(HORIZONTAL)
-        self.shadows.setRange(0, 100)
-        self.shadows.setValue(0)
-        self.shadows.setToolTip("Подъём теней/средних тонов, света не трогаем")
-        self.shadows.valueChanged.connect(self._tone_changed)
-        row.addWidget(self.shadows, 1)
-        self.shadows_lbl = QtWidgets.QLabel("0")
-        self.shadows_lbl.setFixedWidth(28)
-        row.addWidget(self.shadows_lbl)
-        lay.addLayout(row)
-
-        row = QtWidgets.QHBoxLayout()
-        row.addWidget(QtWidgets.QLabel("Яркость:"))
-        self.brightness = QtWidgets.QSlider(HORIZONTAL)
-        self.brightness.setRange(50, 200)      # 0.5 .. 2.0
-        self.brightness.setValue(100)
-        self.brightness.setToolTip("Общая яркость изображения")
-        self.brightness.valueChanged.connect(self._tone_changed)
-        row.addWidget(self.brightness, 1)
-        self.brightness_lbl = QtWidgets.QLabel("1.00")
-        self.brightness_lbl.setFixedWidth(36)
-        row.addWidget(self.brightness_lbl)
-        lay.addLayout(row)
-
-        row = QtWidgets.QHBoxLayout()
-        row.addWidget(QtWidgets.QLabel("Цвет:"))
-        self.saturation = QtWidgets.QSlider(HORIZONTAL)
-        self.saturation.setRange(0, 200)       # 0.0 .. 2.0
-        self.saturation.setValue(100)
-        self.saturation.setToolTip("Насыщенность цвета (1.0 = без изменений)")
-        self.saturation.valueChanged.connect(self._tone_changed)
-        row.addWidget(self.saturation, 1)
-        self.saturation_lbl = QtWidgets.QLabel("1.00")
-        self.saturation_lbl.setFixedWidth(36)
-        row.addWidget(self.saturation_lbl)
-        lay.addLayout(row)
-
-        self.btn_tone_reset = QtWidgets.QPushButton("Сбросить тон")
-        self.btn_tone_reset.setToolTip("Вернуть нейтральные тени/яркость/цвет")
-        self.btn_tone_reset.clicked.connect(self._tone_reset)
-        lay.addWidget(self.btn_tone_reset)
 
         side_lay.addStretch(1)
 
@@ -1091,116 +1037,6 @@ class App(QtWidgets.QMainWindow):
         self._hist_last = now
         self.hist_worker.submit(rgb)
 
-    # ---------------- Тон (тени / яркость) ----------------
-    def _tone_active(self):
-        return (self.auto_tone_cb.isChecked() or
-                self.shadows.value() > 0 or
-                self.brightness.value() != 100 or
-                self.saturation.value() != 100)
-
-    def _apply_tone(self, rgb):
-        if not self._tone_active():
-            return rgb
-        if self.auto_tone_cb.isChecked():
-            return self._apply_auto_tone(rgb)
-        a = rgb.astype(np.float32) / 255.0
-        s = self.shadows.value() / 100.0
-        if s > 0.0:
-            y = 0.299 * a[..., 0] + 0.587 * a[..., 1] + 0.114 * a[..., 2]
-            gamma = 1.0 - 0.55 * s          # 1.0 .. 0.45
-            y2 = np.power(np.maximum(y, 1e-4), gamma)
-            # Света оставляем как есть, плавно уходим от гаммы выше 0.55
-            t = np.clip((y - 0.55) / 0.35, 0.0, 1.0)
-            y2 = y2 * (1.0 - t) + y * t
-            a = a * (y2 / np.maximum(y, 1e-4))[..., None]
-
-        sat = self.saturation.value() / 100.0
-        if sat != 1.0:
-            y = 0.299 * a[..., 0] + 0.587 * a[..., 1] + 0.114 * a[..., 2]
-            a = y[..., None] + (a - y[..., None]) * sat
-
-        a = a * (self.brightness.value() / 100.0)
-        return np.clip(a * 255.0, 0.0, 255.0).astype(np.uint8)
-
-    def _display_rgb(self, rgb):
-        return self._apply_tone(rgb)
-
-    def _update_auto_tone(self, a):
-        now = time.time()
-        if self._at_ready and now - self._at_last < AUTO_TONE_INTERVAL:
-            return
-        self._at_last = now
-
-        small = a[::4, ::4]
-        y = 0.299 * small[..., 0] + 0.587 * small[..., 1] + 0.114 * small[..., 2]
-        lo = float(np.percentile(y, 1.0))
-        hi = float(np.percentile(y, 99.0))
-        hi = max(hi, lo + 0.08)
-
-        ys = np.clip((y - lo) / max(hi - lo, 1e-3), 0.0, 1.0)
-        med = max(float(np.median(ys)), 0.05)
-        gamma = math.log(AUTO_TONE_TARGET_MEDIAN) / math.log(med)
-        gamma = max(0.6, min(1.8, gamma))
-
-        mx = small.max(axis=2)
-        mn = small.min(axis=2)
-        chroma = float(np.mean((mx - mn) / np.maximum(mx, 1e-3)))
-        sat = max(1.0, min(1.7, AUTO_TONE_SAT_TARGET / max(chroma, 0.05)))
-
-        if not self._at_ready:
-            self._at_lo, self._at_hi = lo, hi
-            self._at_gamma, self._at_sat = gamma, sat
-            self._at_ready = True
-        else:
-            k = AUTO_TONE_EMA
-            self._at_lo = (1.0 - k) * self._at_lo + k * lo
-            self._at_hi = (1.0 - k) * self._at_hi + k * hi
-            self._at_gamma = (1.0 - k) * self._at_gamma + k * gamma
-            self._at_sat = (1.0 - k) * self._at_sat + k * sat
-
-    def _apply_auto_tone(self, rgb):
-        a = rgb.astype(np.float32) / 255.0
-        self._update_auto_tone(a)
-
-        y = 0.299 * a[..., 0] + 0.587 * a[..., 1] + 0.114 * a[..., 2]
-        span = max(self._at_hi - self._at_lo, 1e-3)
-        ys = np.clip((y - self._at_lo) / span, 0.0, 1.0)
-        ys = np.power(np.maximum(ys, 1e-4), self._at_gamma)
-
-        # Мягкое сжатие светов: не даём новым участкам уйти в клиппинг
-        over = ys > 0.8
-        ys = np.where(over, 0.8 + 0.2 * np.tanh((ys - 0.8) / 0.2), ys)
-
-        a = a * (ys / np.maximum(y, 1e-4))[..., None]
-
-        y2 = 0.299 * a[..., 0] + 0.587 * a[..., 1] + 0.114 * a[..., 2]
-        a = y2[..., None] + (a - y2[..., None]) * self._at_sat
-        return np.clip(a * 255.0, 0.0, 255.0).astype(np.uint8)
-
-    def _toggle_auto_tone(self, enabled):
-        for w in (self.shadows, self.brightness, self.saturation):
-            w.setEnabled(not enabled)
-        self._at_ready = False
-        self._at_last = 0.0
-        if not self.hdr_cb.isChecked() and self.frame is not None:
-            self._render()
-
-    def _tone_reset(self):
-        self.auto_tone_cb.setChecked(False)
-        self.shadows.setValue(0)
-        self.brightness.setValue(100)
-        self.saturation.setValue(100)
-        self._tone_changed()
-
-    def _tone_changed(self, _value=None):
-        self.shadows_lbl.setText(str(self.shadows.value()))
-        self.brightness_lbl.setText(f"{self.brightness.value() / 100.0:.2f}")
-        self.saturation_lbl.setText(f"{self.saturation.value() / 100.0:.2f}")
-        if self.hdr_cb.isChecked():
-            return  # HDR обновится на следующем объединённом кадре
-        if self.frame is not None:
-            self._render()
-
     # ---------------- Экспозиция ----------------
     def _flicker_step(self):
         return int(self.flicker_cb.currentData() or 0)
@@ -1263,7 +1099,6 @@ class App(QtWidgets.QMainWindow):
         self._ae_last = 0.0
         self._ae_hold = AE_SETTLE_FRAMES
         self._awb_hold = AWB_SETTLE_FRAMES
-        self._at_ready = False
         if self.hdr_cb.isChecked():
             self._hdr_compute_exposures()
             self._hdr_restart()
@@ -1361,7 +1196,7 @@ class App(QtWidgets.QMainWindow):
         if self._hdr_last_qimage is not None:
             self.qimage = self._hdr_last_qimage
         else:
-            self.qimage = self._np_to_qimage(self._display_rgb(rgb), w, h)
+            self.qimage = self._np_to_qimage(rgb, w, h)
 
         if self._hdr_phase == "long":
             if self._hdr_count > 0:
@@ -1379,8 +1214,7 @@ class App(QtWidgets.QMainWindow):
                 if (self._hdr_long_img is not None and
                         rgb.shape == self._hdr_long_img.shape):
                     combined = self._hdr_combine(self._hdr_long_img, rgb)
-                    self._hdr_last_qimage = self._np_to_qimage(
-                        self._display_rgb(combined), w, h)
+                    self._hdr_last_qimage = self._np_to_qimage(combined, w, h)
                     self.qimage = self._hdr_last_qimage
                 self._hdr_long_img = None
                 self._hdr_phase = "long"
@@ -1401,7 +1235,6 @@ class App(QtWidgets.QMainWindow):
         self._ae_hold = AE_SETTLE_FRAMES
         self._awb_last = 0.0
         self._awb_hold = AWB_SETTLE_FRAMES
-        self._at_ready = False
         self._send_output_res()
         if self.hdr_cb.isChecked():
             self._hdr_restart()
@@ -1416,7 +1249,6 @@ class App(QtWidgets.QMainWindow):
         self._ae_hi = None
         self._ae_last = 0.0
         self._ae_hold = AE_SETTLE_FRAMES
-        self._at_ready = False
         self._send_bit_depth()
         if self.hdr_cb.isChecked():
             self._hdr_restart()
@@ -1434,7 +1266,6 @@ class App(QtWidgets.QMainWindow):
         self._ae_hold = AE_SETTLE_FRAMES
         self._awb_last = 0.0
         self._awb_hold = AWB_SETTLE_FRAMES
-        self._at_ready = False
         self._send_video_format()
         if self.hdr_cb.isChecked():
             self._hdr_restart()
@@ -1585,6 +1416,15 @@ class App(QtWidgets.QMainWindow):
         self._set_contrast_ui(CONTRAST_DEFAULT)
         self._set_contrast_preset_index(self.contrast_preset_cb.findData(0))
         self._send_contrast_lut()
+
+    # ---------------- Гамма (DCMIPP) ----------------
+    def _send_gamma_enable(self):
+        if self.reader is not None:
+            value = 1 if self.gamma_enable.isChecked() else 0
+            self.reader.send(f"set-gamma-enable-{value}\n".encode("ascii"))
+
+    def _gamma_enable_changed(self, _checked):
+        self._send_gamma_enable()
 
     # ---------------- Bad pixel removal (BPR) ----------------
     def _send_bpr_enable(self):
@@ -1854,6 +1694,7 @@ class App(QtWidgets.QMainWindow):
         self._send_blc()
         self._send_contrast_lut()
         self._send_contrast_enable()
+        self._send_gamma_enable()
         self._send_bpr_enable()
         if self.bpr_auto.isChecked():
             self._send_bpr_auto()
@@ -1963,16 +1804,13 @@ class App(QtWidgets.QMainWindow):
                         f"HDR {self._hdr_long_us // 1000}/"
                         f"{self._hdr_short_us // 1000} мс")
                     return
-                tone = self._tone_active()
-                if clip or tone:
-                    raw = np.array(arr, copy=True)
-                    disp = self._display_rgb(raw)
-                    if clip:
-                        lum = (0.299 * raw[..., 0] + 0.587 * raw[..., 1] +
-                               0.114 * raw[..., 2])
-                        mask = lum >= 250.0
-                        clip_pct = 100.0 * float(mask.mean())
-                        disp[mask] = (255, 0, 255)
+                if clip:
+                    disp = np.array(arr, copy=True)
+                    lum = (0.299 * arr[..., 0] + 0.587 * arr[..., 1] +
+                           0.114 * arr[..., 2])
+                    mask = lum >= 250.0
+                    clip_pct = 100.0 * float(mask.mean())
+                    disp[mask] = (255, 0, 255)
                     hh, ww, _ = disp.shape
                     self.qimage = QtGui.QImage(disp.data, ww, hh, 3 * ww, RGB888).copy()
                 else:
@@ -1992,15 +1830,13 @@ class App(QtWidgets.QMainWindow):
                         f"HDR {self._hdr_long_us // 1000}/"
                         f"{self._hdr_short_us // 1000} мс")
                     return
-                tone = self._tone_active()
-                if clip or tone:
-                    disp = self._display_rgb(rgb)
-                    if clip:
-                        lum = (0.299 * rgb[..., 0] + 0.587 * rgb[..., 1] +
-                               0.114 * rgb[..., 2])
-                        mask = lum >= 250.0
-                        clip_pct = 100.0 * float(mask.mean())
-                        disp[mask] = (255, 0, 255)
+                if clip:
+                    disp = np.array(rgb, copy=True)
+                    lum = (0.299 * rgb[..., 0] + 0.587 * rgb[..., 1] +
+                           0.114 * rgb[..., 2])
+                    mask = lum >= 250.0
+                    clip_pct = 100.0 * float(mask.mean())
+                    disp[mask] = (255, 0, 255)
                     hh, ww, _ = disp.shape
                     self.qimage = QtGui.QImage(disp.data, ww, hh, 3 * ww, RGB888).copy()
                 else:
