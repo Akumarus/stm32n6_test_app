@@ -8,6 +8,7 @@
      set-gain-<мдБ>                     — например set-gain-3000 (3.0 дБ)
      set-exposure-gain-<мкс>,<мдБ>      — экспозиция и усиление одним окном
      set-white-balance-<r>,<g>,<b>      — усиления x1000, например 1500,1000,1800
+     set-isp-exposure-<milli>           — цифровая экспозиция DCMIPP, x1000 (1000 = 1x)
      set-black-level-<r>,<g>,<b>        — чёрный уровень ISP, 0..255 на канал
      calibrate-black-level              — один раз измерить BLC по сырой статистике
      set-contrast-enable-<0|1>          — включить/выключить Contrast enhancement
@@ -75,6 +76,7 @@ class ProtocolHandler {
     virtual void OnGain(uint32_t milliDb) = 0;
     virtual void OnExposureGain(uint32_t us, uint32_t milliDb) = 0;
     virtual void OnWhiteBalance(uint32_t rMilli, uint32_t gMilli, uint32_t bMilli) = 0;
+    virtual void OnIspExposure(uint32_t milli) = 0;
     virtual void OnBlackLevel(uint32_t red, uint32_t green, uint32_t blue) = 0;
     virtual void OnBlackLevelCalibrate() = 0;
     virtual void OnContrastEnable(bool on) = 0;

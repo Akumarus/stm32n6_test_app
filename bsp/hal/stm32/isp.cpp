@@ -66,11 +66,20 @@ bool Isp::disableRgb2YuvImpl()
 
 bool Isp::configWhiteBalanceImpl(Config *config)
 {
+    if (config == nullptr)
+        return false;
+
     DCMIPP_ExposureConfTypeDef wb{};
 
-    const auto [shiftRed, multRed] = gain2ShiftMult(config->wb.red);
-    const auto [shiftGreen, multGreen] = gain2ShiftMult(config->wb.green);
-    const auto [shiftBlue, multBlue] = gain2ShiftMult(config->wb.blue);
+    const uint32_t exposure = config->exposure ? config->exposure : 1000u;
+    const auto combine = [exposure](uint32_t wbMilli) -> uint32_t {
+        const uint64_t value = (uint64_t(wbMilli) * exposure + 500u) / 1000u;
+        return uint32_t(value > 32000u ? 32000u : value);
+    };
+
+    const auto [shiftRed, multRed] = gain2ShiftMult(combine(config->wb.red));
+    const auto [shiftGreen, multGreen] = gain2ShiftMult(combine(config->wb.green));
+    const auto [shiftBlue, multBlue] = gain2ShiftMult(combine(config->wb.blue));
 
     wb.ShiftRed = shiftRed;
     wb.MultiplierRed = multRed;
@@ -85,13 +94,13 @@ bool Isp::configWhiteBalanceImpl(Config *config)
 
 bool Isp::enableWhiteBalanceImpl()
 {
-    RETURN_IF_FALSE(HAL_DCMIPP_PIPE_EnableISPExposure(&hdcmipp, DCMIPP_PIPE1) != HAL_OK);
+    RETURN_IF_FALSE(HAL_DCMIPP_PIPE_EnableISPExposure(&hdcmipp, DCMIPP_PIPE1) == HAL_OK);
     return true;
 }
 
 bool Isp::disableWhiteBalanceImpl()
 {
-    RETURN_IF_FALSE(HAL_DCMIPP_PIPE_DisableISPExposure(&hdcmipp, DCMIPP_PIPE1) != HAL_OK);
+    RETURN_IF_FALSE(HAL_DCMIPP_PIPE_DisableISPExposure(&hdcmipp, DCMIPP_PIPE1) == HAL_OK);
     return true;
 }
 
@@ -128,9 +137,7 @@ bool Isp::configContrastImpl(Config *config)
 
     /* DCMIPP хранит LUMx в 6 битах (0..63); в комментариях HAL ошибочно
        указано 0..31. Значения вне диапазона безопасно прижимаем. */
-    const auto lum = [](uint8_t value) -> uint8_t {
-        return value > 0x3Fu ? 0x3Fu : value;
-    };
+    const auto lum = [](uint8_t value) -> uint8_t { return value > 0x3Fu ? 0x3Fu : value; };
 
     DCMIPP_ContrastConfTypeDef contrast{};
     contrast.LUM_0 = lum(config->contrast.lum[0]);
@@ -409,9 +416,6 @@ bool Isp::configDownsizeImpl(Config *config)
         config->ds.vInp == 0)
         return false;
 
-    /* Коэффициенты как в рабочем варианте Csi::SetVideoMode:
-       HSize/VSize — размер уже после downsize, а HDiv/VDiv считаются
-       из отношения вход/выход. */
     DCMIPP_DownsizeTypeDef ds = {};
     ds.HRatio = (uint32_t)(((float)config->ds.hInp / (float)config->ds.hOut) * 8192.F);
     ds.VRatio = (uint32_t)(((float)config->ds.vInp / (float)config->ds.vOut) * 8192.F);
@@ -440,7 +444,6 @@ bool Isp::enableShare()
     if (pipe != DCMIPP_PIPE2)
         return false;
 
-    /* pipe2 получает тот же поток CSI, что и pipe1. */
     static bool shareEnabled = false;
     if (shareEnabled)
         return true;
@@ -508,8 +511,8 @@ Isp::ShiftMult Isp::gain2ShiftMult(uint32_t milli)
         milli = 100u;
     }
 
-    if (milli > 8000u) {
-        milli = 8000u;
+    if (milli > 32000u) {
+        milli = 32000u;
     }
 
     uint32_t v = (milli * 128u + 500u) / 1000u;

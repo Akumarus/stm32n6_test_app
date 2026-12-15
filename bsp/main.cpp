@@ -208,11 +208,16 @@ class CameraCommandHandler : public ProtocolHandler {
 
     void OnWhiteBalance(uint32_t rMilli, uint32_t gMilli, uint32_t bMilli) override
     {
-        Isp::Config ispConfig = {};
-        ispConfig.wb.red = rMilli;
-        ispConfig.wb.green = gMilli;
-        ispConfig.wb.blue = bMilli;
-        isp_.configWhiteBalance(&ispConfig);
+        wbRed_ = rMilli;
+        wbGreen_ = gMilli;
+        wbBlue_ = bMilli;
+        ApplyExposureWhiteBalance();
+    }
+
+    void OnIspExposure(uint32_t milli) override
+    {
+        ispExposure_ = milli;
+        ApplyExposureWhiteBalance();
     }
 
     void OnBlackLevel(uint32_t red, uint32_t green, uint32_t blue) override
@@ -318,8 +323,22 @@ class CameraCommandHandler : public ProtocolHandler {
     }
 
   private:
+    void ApplyExposureWhiteBalance()
+    {
+        Isp::Config ispConfig = {};
+        ispConfig.wb.red = wbRed_;
+        ispConfig.wb.green = wbGreen_;
+        ispConfig.wb.blue = wbBlue_;
+        ispConfig.exposure = ispExposure_;
+        isp_.configWhiteBalance(&ispConfig);
+    }
+
     Imx335 &cam_;
     Isp &isp_;
+    uint32_t wbRed_ = 1930;
+    uint32_t wbGreen_ = 1000;
+    uint32_t wbBlue_ = 1780;
+    uint32_t ispExposure_ = 1000;
     int pendingSensorMode_ = -1;
     int pendingBitDepth_ = -1;
     int pendingOutputMode_ = -1;

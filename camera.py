@@ -10,6 +10,7 @@
     "set-gain-<мдБ>"                — усиление, например "set-gain-3000" (3.0 дБ)
     "set-exposure-gain-<мкс>,<мдБ>" — экспозиция и усиление одним окном
     "set-white-balance-<r>,<g>,<b>" — баланс белого (усиления x1000)
+    "set-isp-exposure-<milli>"      — цифровая экспозиция DCMIPP, x1000 (1000 = 1x)
     "set-black-level-<r>,<g>,<b>"   — чёрный уровень ISP, 0..255 на канал
     "calibrate-black-level"         — измерить BLC по сырым данным DCMIPP
     "set-contrast-enable-<0|1>"     — включить/выключить Contrast enhancement
@@ -791,6 +792,34 @@ class App(QtWidgets.QMainWindow):
         self.btn_wb_reset.clicked.connect(self._wb_reset)
         lay.addWidget(self.btn_wb_reset)
 
+        lay = group("Экспозиция ISP (DCMIPP)")
+        lay.addWidget(QtWidgets.QLabel("Exposure compensation:"))
+        row = QtWidgets.QHBoxLayout()
+        self.isp_exp_slider = QtWidgets.QSlider(HORIZONTAL)
+        self.isp_exp_slider.setRange(-20, 30)   # -2.0 .. +3.0 EV
+        self.isp_exp_slider.setValue(0)
+        self.isp_exp_slider.setToolTip(
+            "Линейное усиление R=G=B в блоке DCMIPP exposure/WB; 0 EV = 1.00×")
+        self.isp_exp_slider.valueChanged.connect(self._isp_exp_slider_changed)
+        row.addWidget(self.isp_exp_slider, 1)
+
+        self.isp_exp_spin = QtWidgets.QDoubleSpinBox()
+        self.isp_exp_spin.setRange(-2.0, 3.0)
+        self.isp_exp_spin.setDecimals(1)
+        self.isp_exp_spin.setSingleStep(0.1)
+        self.isp_exp_spin.setValue(0.0)
+        self.isp_exp_spin.setSuffix(" EV")
+        self.isp_exp_spin.setFixedWidth(80)
+        self.isp_exp_spin.setToolTip(
+            "Экспозиционная компенсация ×2^EV (суммируется с балансом белого)")
+        self.isp_exp_spin.valueChanged.connect(self._isp_exp_spin_changed)
+        row.addWidget(self.isp_exp_spin)
+
+        self.isp_exp_lbl = QtWidgets.QLabel("×1.00")
+        self.isp_exp_lbl.setFixedWidth(52)
+        row.addWidget(self.isp_exp_lbl)
+        lay.addLayout(row)
+
         lay = group("Чёрный уровень (BLC)")
         self.btn_blc_cal = QtWidgets.QPushButton("Калибровать BLC")
         self.btn_blc_cal.setToolTip(
@@ -1335,6 +1364,37 @@ class App(QtWidgets.QMainWindow):
         self._set_wb_ui(1000, 1000)
         self._send_wb()
 
+    # ---------------- Экспозиция ISP (DCMIPP exposure/WB) ----------------
+    @staticmethod
+    def _isp_exp_to_milli(ev):
+        return max(100, min(8000, int(round(1000.0 * (2.0 ** ev)))))
+
+    def _isp_exp_milli(self):
+        return self._isp_exp_to_milli(self.isp_exp_spin.value())
+
+    def _send_isp_exposure(self):
+        if self.reader is not None:
+            milli = self._isp_exp_milli()
+            self.reader.send(f"set-isp-exposure-{milli}\n".encode("ascii"))
+
+    def _set_isp_exp_ui(self, ev):
+        ev = max(-2.0, min(3.0, float(ev)))
+        self.isp_exp_slider.blockSignals(True)
+        self.isp_exp_spin.blockSignals(True)
+        self.isp_exp_spin.setValue(ev)
+        self.isp_exp_slider.setValue(int(round(ev * 10.0)))
+        self.isp_exp_slider.blockSignals(False)
+        self.isp_exp_spin.blockSignals(False)
+        self.isp_exp_lbl.setText(f"×{self._isp_exp_milli() / 1000.0:.2f}")
+
+    def _isp_exp_slider_changed(self, value):
+        self._set_isp_exp_ui(value / 10.0)
+        self._send_isp_exposure()
+
+    def _isp_exp_spin_changed(self, ev):
+        self._set_isp_exp_ui(ev)
+        self._send_isp_exposure()
+
     # ---------------- Чёрный уровень (BLC) ----------------
     def _send_blc(self):
         if self.reader is not None:
@@ -1691,6 +1751,7 @@ class App(QtWidgets.QMainWindow):
         self._send_exposure(value)
         self._send_gain(self._ag_code() * 300)
         self._send_wb()
+        self._send_isp_exposure()
         self._send_blc()
         self._send_contrast_lut()
         self._send_contrast_enable()

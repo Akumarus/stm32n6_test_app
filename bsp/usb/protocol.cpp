@@ -256,6 +256,9 @@ void Protocol::Dispatch(char *line, ProtocolHandler &handler)
         uint32_t v[3];
         if (ParseU32List(p, v, 3) && v[0] > 0 && v[1] > 0 && v[2] > 0)
             handler.OnWhiteBalance(v[0], v[1], v[2]);
+    } else if (StartsWith(start, "set-isp-exposure-", p)) {
+        if (ParseU32Arg(p, value) && value >= 100u && value <= 8000u)
+            handler.OnIspExposure(value);
     } else if (StartsWith(start, "set-black-level-", p) || StartsWith(start, "set-blc-", p)) {
         uint32_t v[3];
         if (ParseU32List(p, v, 3) && v[0] <= 255 && v[1] <= 255 && v[2] <= 255)

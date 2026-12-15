@@ -14,9 +14,9 @@ struct IspTypes
 
     struct WBGain
     {
-        uint32_t red;
-        uint32_t green;
-        uint32_t blue;
+        uint32_t red = 1000;
+        uint32_t green = 1000;
+        uint32_t blue = 1000;
     };
 
     struct BlackLevel
@@ -57,6 +57,9 @@ struct IspTypes
         Inp inp = Inp::Rggb;
         Out fmt = Out::Yuv420;
         WBGain wb;
+        /* Цифровая экспозиционная компенсация x1000 (1000 = 1x).
+           Умножает все три канала вместе с балансом белого. */
+        uint32_t exposure = 1000;
         BlackLevel blackLevel;
         Contrast contrast;
         CropSize cs;
