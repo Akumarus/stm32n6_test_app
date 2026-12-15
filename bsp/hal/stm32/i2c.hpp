@@ -9,6 +9,7 @@
 template <I2C_HandleTypeDef *Handle>
 class I2c : public I2cBase<I2c<Handle>> {
     friend class I2cBase<I2c<Handle>>;
+    static_assert(Handle != nullptr, "I2C handle must not be null");
 
   public:
     constexpr I2c(uint32_t timeoutMs = HAL_MAX_DELAY) : timeout(timeoutMs) {}
@@ -16,28 +17,24 @@ class I2c : public I2cBase<I2c<Handle>> {
   private:
     bool initImpl()
     {
-        RETURN_IF_NULL(Handle);
         MX_I2C1_Init();
         return true;
     }
 
     bool writeImpl(uint16_t addr, uint8_t *data, uint16_t size)
     {
-        RETURN_IF_NULL(Handle);
         RETURN_IF_NULL(data);
         return HAL_I2C_Master_Transmit(Handle, addr, data, size, timeout) == HAL_OK;
     }
 
     bool readImpl(uint16_t addr, uint8_t *data, uint16_t size)
     {
-        RETURN_IF_NULL(Handle);
         RETURN_IF_NULL(data);
         return HAL_I2C_Master_Receive(Handle, addr, data, size, timeout) == HAL_OK;
     }
 
     bool writeMemImpl(uint16_t addr, uint16_t reg, uint8_t *data, uint16_t size)
     {
-        RETURN_IF_NULL(Handle);
         RETURN_IF_NULL(data);
         return HAL_I2C_Mem_Write(Handle, addr, reg, I2C_MEMADD_SIZE_16BIT, data, size, timeout) ==
                HAL_OK;
@@ -45,7 +42,6 @@ class I2c : public I2cBase<I2c<Handle>> {
 
     bool readMemImpl(uint16_t addr, uint16_t reg, uint8_t *data, uint16_t size)
     {
-        RETURN_IF_NULL(Handle);
         RETURN_IF_NULL(data);
         return HAL_I2C_Mem_Read(Handle, addr, reg, I2C_MEMADD_SIZE_16BIT, data, size, timeout) ==
                HAL_OK;
