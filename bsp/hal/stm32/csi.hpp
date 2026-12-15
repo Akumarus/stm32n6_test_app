@@ -1,21 +1,55 @@
 #pragma once
+#include "../macro.hpp"
 #include "csi_base.hpp"
 #include "dcmipp.h"
 #include "stm32n6xx_hal_dcmipp.h"
 #include <cstdint>
 
-class Csi : public CsiBase<Csi> {
-    friend class CsiBase<Csi>;
+template <DCMIPP_HandleTypeDef *Handle>
+class Csi : public CsiBase<Csi<Handle>> {
+    friend class CsiBase<Csi<Handle>>;
+    static_assert(Handle != nullptr, "DCMIPP handle must not be null");
 
   public:
-    constexpr Csi(DCMIPP_TypeDef *dcmipp) : dcmipp(dcmipp) {}
+    bool configBitDepth(uint8_t bits)
+    {
+        DCMIPP_CSI_PIPE_ConfTypeDef cfg = {};
+        cfg.DataTypeMode = DCMIPP_DTMODE_DTIDA;
+        cfg.DataTypeIDA = (bits == 12) ? DCMIPP_DT_RAW12 : DCMIPP_DT_RAW10;
+        cfg.DataTypeIDB = cfg.DataTypeIDA;
 
-    static bool Init();
-    bool configBitDepth(uint8_t bits);
+        RETURN_IF_FALSE(HAL_DCMIPP_CSI_PIPE_SetConfig(Handle, DCMIPP_PIPE1, &cfg) == HAL_OK);
 
-    bool configAddress(uint32_t addr);
-    bool configAddress(const DCMIPP_SemiPlanarDstAddressTypeDef *addr);
-    bool configAddress(const DCMIPP_FullPlanarDstAddressTypeDef *addr);
+        const uint32_t fmt = (bits == 12) ? DCMIPP_CSI_DT_BPP12 : DCMIPP_CSI_DT_BPP10;
+        return HAL_DCMIPP_CSI_SetVCConfig(Handle, 0, fmt) == HAL_OK;
+    }
+
+    bool configAddress(uint32_t addr)
+    {
+        singleAddr = addr;
+        bufferFormat = BufferFormat::Single;
+        return true;
+    }
+
+    bool configAddress(const DCMIPP_SemiPlanarDstAddressTypeDef *addr)
+    {
+        if (addr == nullptr)
+            return false;
+
+        semiAddr = *addr;
+        bufferFormat = BufferFormat::SemiPlanar;
+        return true;
+    }
+
+    bool configAddress(const DCMIPP_FullPlanarDstAddressTypeDef *addr)
+    {
+        if (addr == nullptr)
+            return false;
+
+        fullAddr = *addr;
+        bufferFormat = BufferFormat::FullPlanar;
+        return true;
+    }
 
     static void OnFrame() { frameReady = true; }
     static bool IsReady() { return frameReady; }
@@ -31,13 +65,50 @@ class Csi : public CsiBase<Csi> {
   private:
     enum class BufferFormat : uint8_t { None = 0, Single, SemiPlanar, FullPlanar };
 
-    template <uint32_t Mode>
-    bool start();
+    template <uint32_t Mode> bool start()
+    {
+        switch (bufferFormat) {
+            case BufferFormat::Single:
+                return HAL_DCMIPP_CSI_PIPE_Start(Handle, DCMIPP_PIPE1, DCMIPP_VIRTUAL_CHANNEL0,
+                                                 singleAddr, Mode) == HAL_OK;
 
-    bool enableStreamImpl();
-    bool disableStreamImpl();
-    bool enableCaptureImpl();
-    bool disableCaptureImpl();
+            case BufferFormat::SemiPlanar:
+                return HAL_DCMIPP_CSI_PIPE_SemiPlanarStart(
+                           Handle, DCMIPP_PIPE1, DCMIPP_VIRTUAL_CHANNEL0, &semiAddr, Mode) == HAL_OK;
+
+            case BufferFormat::FullPlanar:
+                return HAL_DCMIPP_CSI_PIPE_FullPlanarStart(
+                           Handle, DCMIPP_PIPE1, DCMIPP_VIRTUAL_CHANNEL0, &fullAddr, Mode) == HAL_OK;
+
+            default: return false;
+        }
+    }
+
+    bool initImpl()
+    {
+        MX_DCMIPP_Init();
+        __HAL_DCMIPP_CSI_ENABLE_IT(CSI, DCMIPP_CSI_IT_SOF0 | DCMIPP_CSI_IT_EOF0);
+        return true;
+    }
+
+    bool enableStreamImpl()
+    {
+        frameReady = false;
+        return start<DCMIPP_MODE_CONTINUOUS>();
+    }
+
+    bool disableStreamImpl()
+    {
+        return HAL_DCMIPP_CSI_PIPE_Stop(Handle, DCMIPP_PIPE1, DCMIPP_VIRTUAL_CHANNEL0) == HAL_OK;
+    }
+
+    bool enableCaptureImpl()
+    {
+        frameReady = false;
+        return start<DCMIPP_MODE_SNAPSHOT>();
+    }
+
+    bool disableCaptureImpl() { return disableStreamImpl(); }
 
     static uint32_t Take(volatile uint32_t &counter)
     {
@@ -54,9 +125,10 @@ class Csi : public CsiBase<Csi> {
     static inline volatile uint32_t pipe1Frame = 0;
     static inline volatile uint32_t pipe2Frame = 0;
 
-    DCMIPP_TypeDef *dcmipp;
     uint32_t singleAddr = 0;
     DCMIPP_SemiPlanarDstAddressTypeDef semiAddr = {};
     DCMIPP_FullPlanarDstAddressTypeDef fullAddr = {};
     BufferFormat bufferFormat = BufferFormat::None;
 };
+
+using Csi1 = Csi<&hdcmipp>;

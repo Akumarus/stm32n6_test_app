@@ -53,7 +53,7 @@ static DCMIPP_FullPlanarDstAddressTypeDef Planes()
 
 /* YUV-конверсия должна быть включена только для YUV420: в RGB565-режиме
    DCMIPP отдаёт RGB, и VENC сам делает RGB→YUV. */
-static void ApplyVideoFormat(Isp &isp, VideoFormat format)
+static void ApplyVideoFormat(IspPipe1 &isp, VideoFormat format)
 {
     if (format == VideoFormat::Rgb565) {
         isp.disableRgb2Yuv();
@@ -63,10 +63,10 @@ static void ApplyVideoFormat(Isp &isp, VideoFormat format)
     }
 }
 
-/* Заполняет post-processing часть Isp::Config:
+/* Заполняет post-processing часть IspPipe1::Config:
    вход → crop → downsize → packer. */
-static void FillModeConfig(Isp::Config &cfg, uint32_t inW, uint32_t inH, uint32_t outW,
-                           uint32_t outH, uint32_t cropStart, uint32_t cropSize, Isp::Out fmt)
+static void FillModeConfig(IspPipe1::Config &cfg, uint32_t inW, uint32_t inH, uint32_t outW,
+                           uint32_t outH, uint32_t cropStart, uint32_t cropSize, IspPipe1::Out fmt)
 {
     cfg = {};
     cfg.wInp = uint16_t(inW);
@@ -87,7 +87,8 @@ static void FillModeConfig(Isp::Config &cfg, uint32_t inW, uint32_t inH, uint32_
 }
 
 /* Общий путь настройки любого pipe через Isp-примитивы. */
-static bool ApplyModeConfig(Isp &target, Isp::Config &cfg, bool useCrop)
+template <class T>
+static bool ApplyModeConfig(T &target, IspPipe1::Config &cfg, bool useCrop)
 {
     if (!target.configFormat(&cfg))
         return false;
@@ -107,19 +108,19 @@ static bool ApplyModeConfig(Isp &target, Isp::Config &cfg, bool useCrop)
 }
 
 /* pipe1: YUV-конверсия + формат/питч + crop + downsize. */
-static bool ApplyIspVideoMode(Isp &isp, const OutputResolution &res, VideoFormat format)
+static bool ApplyIspVideoMode(IspPipe1 &isp, const OutputResolution &res, VideoFormat format)
 {
-    Isp::Config cfg = {};
+    IspPipe1::Config cfg = {};
     FillModeConfig(cfg, res.sensorWidth, res.sensorHeight, res.width, res.height, res.cropStart,
                    res.cropHeight,
-                   format == VideoFormat::Rgb565 ? Isp::Out::Rgb565 : Isp::Out::Yuv420);
+                   format == VideoFormat::Rgb565 ? IspPipe1::Out::Rgb565 : IspPipe1::Out::Yuv420);
 
     ApplyVideoFormat(isp, format);
     return ApplyModeConfig(isp, cfg, res.cropHeight != res.sensorHeight);
 }
 
 /* pipe2: RGB565 для LCD, вертикальный кроп под соотношение сторон. */
-static bool ApplyPreviewMode(Isp &previewIsp, uint32_t outW, uint32_t outH, uint32_t inW,
+static bool ApplyPreviewMode(IspPipe2 &previewIsp, uint32_t outW, uint32_t outH, uint32_t inW,
                              uint32_t inH)
 {
     if (outW == 0 || outH == 0 || inW == 0 || inH == 0)
@@ -131,12 +132,12 @@ static bool ApplyPreviewMode(Isp &previewIsp, uint32_t outW, uint32_t outH, uint
         cropH = inH;
     const uint32_t cropStart = ((inH - cropH) / 2u) & ~1u;
 
-    Isp::Config cfg = {};
-    FillModeConfig(cfg, inW, inH, outW, outH, cropStart, cropH, Isp::Out::Rgb565);
+    IspPipe1::Config cfg = {};
+    FillModeConfig(cfg, inW, inH, outW, outH, cropStart, cropH, IspPipe1::Out::Rgb565);
     return ApplyModeConfig(previewIsp, cfg, cropH != inH);
 }
 
-static bool StartVideoCapture(Csi &csi, VideoFormat format)
+static bool StartVideoCapture(Csi1 &csi, VideoFormat format)
 {
     if (format == VideoFormat::Rgb565) {
         if (!csi.configAddress(RawImageAddr()))
@@ -149,7 +150,7 @@ static bool StartVideoCapture(Csi &csi, VideoFormat format)
     return csi.enableCapture();
 }
 
-static bool StartVideoStream(Csi &csi, VideoFormat format)
+static bool StartVideoStream(Csi1 &csi, VideoFormat format)
 {
     if (format == VideoFormat::Rgb565) {
         if (!csi.configAddress(RawImageAddr()))
@@ -195,7 +196,7 @@ static uint8_t outputMode = 0;
    пока идёт отправка кадра. */
 class CameraCommandHandler : public ProtocolHandler {
   public:
-    explicit CameraCommandHandler(Imx335 &cam, Isp &isp) : cam_(cam), isp_(isp) {}
+    explicit CameraCommandHandler(Imx335 &cam, IspPipe1 &isp) : cam_(cam), isp_(isp) {}
 
     void OnExposure(uint32_t us) override { cam_.SetExposure(us); }
 
@@ -222,7 +223,7 @@ class CameraCommandHandler : public ProtocolHandler {
 
     void OnBlackLevel(uint32_t red, uint32_t green, uint32_t blue) override
     {
-        Isp::Config ispConfig = {};
+        IspPipe1::Config ispConfig = {};
         ispConfig.blackLevel.red = uint8_t(red);
         ispConfig.blackLevel.green = uint8_t(green);
         ispConfig.blackLevel.blue = uint8_t(blue);
@@ -244,7 +245,7 @@ class CameraCommandHandler : public ProtocolHandler {
     {
         if (lum == nullptr)
             return;
-        Isp::Config ispConfig = {};
+        IspPipe1::Config ispConfig = {};
         for (uint8_t i = 0; i < 9; ++i)
             ispConfig.contrast.lum[i] = uint8_t(lum[i] > 63u ? 63u : lum[i]);
         isp_.configContrast(&ispConfig);
@@ -325,7 +326,7 @@ class CameraCommandHandler : public ProtocolHandler {
   private:
     void ApplyExposureWhiteBalance()
     {
-        Isp::Config ispConfig = {};
+        IspPipe1::Config ispConfig = {};
         ispConfig.wb.red = wbRed_;
         ispConfig.wb.green = wbGreen_;
         ispConfig.wb.blue = wbBlue_;
@@ -334,7 +335,7 @@ class CameraCommandHandler : public ProtocolHandler {
     }
 
     Imx335 &cam_;
-    Isp &isp_;
+    IspPipe1 &isp_;
     uint32_t wbRed_ = 1930;
     uint32_t wbGreen_ = 1000;
     uint32_t wbBlue_ = 1780;
@@ -361,13 +362,13 @@ extern "C" int main(void)
     static I2c1 i2c;
     i2c.init();
     Cdc::Init();
-    Csi::Init();
-    static Csi csi(DCMIPP);
+    static Csi1 csi;
+    csi.init();
 
-    static Isp isp(DCMIPP, DCMIPP_PIPE1);
-    static Isp previewIsp(DCMIPP, DCMIPP_PIPE2);
-    Isp::Config ispConfig{};
-    ispConfig.inp = Isp::Inp::Rggb;
+    static IspPipe1 isp;
+    static IspPipe2 previewIsp;
+    IspPipe1::Config ispConfig{};
+    ispConfig.inp = IspPipe1::Inp::Rggb;
     ispConfig.wb.red = 1930;
     ispConfig.wb.green = 1000;
     ispConfig.wb.blue = 1780;
@@ -429,7 +430,7 @@ extern "C" int main(void)
             fpsTick = now;
             const uint32_t encodedFps = encodedFrames;
             encodedFrames = 0;
-            Ui::Update(Csi::TakePipe2Frames(), Csi::TakePipe1Frames(), encodedFps);
+            Ui::Update(Csi1::TakePipe2Frames(), Csi1::TakePipe1Frames(), encodedFps);
         }
 
         static uint32_t bprTick = HAL_GetTick();
@@ -485,7 +486,7 @@ extern "C" int main(void)
             protocol.StartBadPixelFrame(flags, uint8_t(isp.badPixelStrength()), uint16_t(bad));
         }
 
-        if (Csi::IsReady() && !protocol.IsSending()) {
+        if (Csi1::IsReady() && !protocol.IsSending()) {
             uint32_t len = 0;
             if (videoFormat == VideoFormat::Rgb565) {
                 /* DCMIPP уже отдал RGB565, VENC сам делает RGB→YUV420. */
