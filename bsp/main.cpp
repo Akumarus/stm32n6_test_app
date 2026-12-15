@@ -358,7 +358,8 @@ extern "C" int main(void)
 
     static Psram psram;
     psram.Init();
-    I2c1::Init();
+    static I2c1 i2c;
+    i2c.init();
     Cdc::Init();
     Csi::Init();
     static Csi csi(DCMIPP);
@@ -383,7 +384,7 @@ extern "C" int main(void)
     isp.setBadPixelAuto(false);
 
     /* Инициализация камеры imx335 */
-    static Sccb<I2c1> sccb;
+    static Sccb<I2c1> sccb(i2c);
     static Imx335 imx335(sccb);
     imx335.Init();
     imx335.SetExposure(30000);
