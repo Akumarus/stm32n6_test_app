@@ -1,11 +1,11 @@
 #pragma once
-#include "../../../../macro.hpp"
-#include "../caps.hpp"
+#include "../../macro.hpp"
+#include "caps.hpp"
 #include "dcmipp.h"
 #include "stm32n6xx_hal_dcmipp.h"
 
 template <DCMIPP_HandleTypeDef *Handle, uint32_t Pipe>
-class IspStatistics {
+class Stats {
     static_assert(Handle != nullptr, "DCMIPP handle must not be null");
     static_assert(Stm32PipeCaps<Pipe>::stats,
                   "Statistics extraction is available only on DCMIPP pipe 1");
@@ -24,21 +24,25 @@ class IspStatistics {
         stat.Source = source;
         stat.Bins = bins;
 
-        RETURN_IF_FALSE(HAL_DCMIPP_PIPE_SetISPStatisticExtractionConfig(
-                            Handle, Pipe, channel + 1, &stat) == HAL_OK);
+        RETURN_IF_FALSE(HAL_DCMIPP_PIPE_SetISPStatisticExtractionConfig(Handle, Pipe, channel + 1,
+                                                                        &stat) == HAL_OK);
         return true;
     }
 
     static bool enableChannel(uint8_t channel)
     {
         RETURN_IF_FALSE(channel < ChannelCount);
-        return HAL_DCMIPP_PIPE_EnableISPStatisticExtraction(Handle, Pipe, channel + 1) == HAL_OK;
+        RETURN_IF_FALSE(HAL_DCMIPP_PIPE_EnableISPStatisticExtraction(Handle, Pipe, channel + 1) ==
+                        HAL_OK);
+        return true;
     }
 
     static bool disableChannel(uint8_t channel)
     {
         RETURN_IF_FALSE(channel < ChannelCount);
-        return HAL_DCMIPP_PIPE_DisableISPStatisticExtraction(Handle, Pipe, channel + 1) == HAL_OK;
+        RETURN_IF_FALSE(HAL_DCMIPP_PIPE_DisableISPStatisticExtraction(Handle, Pipe, channel + 1) ==
+                        HAL_OK);
+        return true;
     }
 
     static bool configureArea(uint32_t hStart, uint32_t vStart, uint32_t hSize, uint32_t vSize)

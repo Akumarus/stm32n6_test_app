@@ -7,6 +7,7 @@
 #include "i2c.hpp"
 #include "imx335.hpp"
 #include "isp.hpp"
+#include "isp/stats/bpc_auto.hpp"
 #include "isp/stats/blc_calibration.hpp"
 #include "jpeg.hpp"
 #include "protocol.hpp"
@@ -263,18 +264,18 @@ class CameraCommandHandler : public ProtocolHandler {
     void OnBadPixelEnable(bool on) override
     {
         if (on)
-            isp_.enableBadPixelRemoval();
+            isp_.enableBadPixel();
         else
-            isp_.disableBadPixelRemoval();
+            isp_.disableBadPixel();
     }
 
     void OnBadPixelStrength(uint32_t strength) override
     {
-        isp_.setBadPixelAuto(false);
-        isp_.configBadPixelRemoval(strength);
+        BpcAuto<IspPipe1>::set(isp_, false);
+        isp_.configBadPixel(strength);
     }
 
-    void OnBadPixelAuto(bool on) override { isp_.setBadPixelAuto(on); }
+    void OnBadPixelAuto(bool on) override { BpcAuto<IspPipe1>::set(isp_, on); }
 
     void OnBadPixelStatus() override { pendingBprStatus_ = true; }
 
@@ -381,9 +382,9 @@ extern "C" int main(void)
     isp.enableWhiteBalance();
     isp.configBlackLevel(&ispConfig);
     isp.enableBlackLevel();
-    isp.configBadPixelRemoval(0);
-    isp.enableBadPixelRemoval();
-    isp.setBadPixelAuto(false);
+    isp.configBadPixel(0);
+    isp.enableBadPixel();
+    BpcAuto<IspPipe1>::set(isp, false);
 
     /* Инициализация камеры imx335 */
     static Sccb<I2c1> sccb(i2c);
@@ -435,7 +436,7 @@ extern "C" int main(void)
         static uint32_t bprTick = HAL_GetTick();
         if (now - bprTick >= 500u) {
             bprTick = now;
-            isp.badPixelAutoStep(imx335.GainMdb());
+            BpcAuto<IspPipe1>::step(isp, imx335.GainMdb());
         }
 
         protocol.Poll(commands);
@@ -469,8 +470,8 @@ extern "C" int main(void)
             const bool started = StartVideoStream(csi, videoFormat);
             bool ok = false;
             if (started)
-                ok = BlcCalibration<&hdcmipp, DCMIPP_PIPE1>::calibrate(
-                    raw.sensorWidth, raw.sensorHeight, bitDepth, &r, &g, &b);
+                ok = BlcCalibration<IspPipe1>::calibrate(isp, raw.sensorWidth, raw.sensorHeight,
+                                                         bitDepth, &r, &g, &b);
             csi.disableStream();
             StartVideoCapture(csi, videoFormat);
 
@@ -481,7 +482,8 @@ extern "C" int main(void)
             uint32_t bad = 0;
             (void)isp.readBadPixelCount(&bad);
             const uint8_t flags =
-                uint8_t((isp.badPixelEnabled() ? 1u : 0u) | (isp.badPixelAuto() ? 2u : 0u));
+                uint8_t((isp.badPixelEnabled() ? 1u : 0u) |
+                        (BpcAuto<IspPipe1>::isEnabled() ? 2u : 0u));
             protocol.StartBadPixelFrame(flags, uint8_t(isp.badPixelStrength()), uint16_t(bad));
         }
 

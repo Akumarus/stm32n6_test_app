@@ -41,10 +41,7 @@ struct IspTypes
     {
         uint8_t lum[9] = {16, 16, 16, 16, 16, 16, 16, 16, 16};
 
-        static constexpr Contrast make()
-        {
-            return {};
-        }
+        static constexpr Contrast make() { return {}; }
 
         static constexpr Contrast make(const uint8_t (&values)[9])
         {
@@ -62,8 +59,8 @@ struct IspTypes
         uint32_t hSize = 0;
         uint32_t vSize = 0;
 
-        static constexpr CropSize make(uint32_t hStart = 0, uint32_t vStart = 0,
-                                       uint32_t hSize = 0, uint32_t vSize = 0)
+        static constexpr CropSize make(uint32_t hStart = 0, uint32_t vStart = 0, uint32_t hSize = 0,
+                                       uint32_t vSize = 0)
         {
             return {hStart, vStart, hSize, vSize};
         }
@@ -93,8 +90,6 @@ struct IspTypes
         Inp inp = Inp::Rggb;
         Out fmt = Out::Yuv420;
         WBGain wb;
-        /* Цифровая экспозиционная компенсация x1000 (1000 = 1x).
-           Умножает все три канала вместе с балансом белого. */
         uint32_t exposure = 1000;
         BlackLevel blackLevel;
         Contrast contrast;
@@ -107,17 +102,11 @@ template <class Derived>
 class IspBase : public IspTypes {
   public:
     /* Processing */
-    bool configBadPixelRemoval(uint32_t strength)
-    {
-        return self().configBadPixelRemovalImpl(strength);
-    }
-    bool enableBadPixelRemoval() { return self().enableBadPixelRemovalImpl(); }
-    bool disableBadPixelRemoval() { return self().disableBadPixelRemovalImpl(); }
+    bool configBadPixel(uint32_t strength) { return self().configBadPixelImpl(strength); }
+    bool enableBadPixel() { return self().enableBadPixelImpl(); }
+    bool disableBadPixel() { return self().disableBadPixelImpl(); }
     bool readBadPixelCount(uint32_t *count) { return self().readBadPixelCountImpl(count); }
-    bool setBadPixelAuto(bool on) { return self().setBadPixelAutoImpl(on); }
-    bool badPixelAutoStep(uint32_t gainMdb) { return self().badPixelAutoStepImpl(gainMdb); }
     uint32_t badPixelStrength() { return self().badPixelStrengthImpl(); }
-    bool badPixelAuto() { return self().badPixelAutoImpl(); }
     bool badPixelEnabled() { return self().badPixelEnabledImpl(); }
 
     bool configBlackLevel(Config *config) { return self().configBlackLevelImpl(config); }

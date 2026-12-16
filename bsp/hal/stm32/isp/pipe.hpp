@@ -29,9 +29,9 @@ class Stm32Pipe final : public IspBase<Stm32Pipe<Handle, Pipe>> {
 
   public:
     using Config = IspTypes::Config;
-    using Inp = IspTypes::Inp;
-    using Out = IspTypes::Out;
-    using ShiftMult = IspTypes::ShiftMult;
+
+    static constexpr DCMIPP_HandleTypeDef *handle = Handle;
+    static constexpr uint32_t pipeId = Pipe;
 
     bool enablePipe2(uint32_t addr)
     {
@@ -46,6 +46,7 @@ class Stm32Pipe final : public IspBase<Stm32Pipe<Handle, Pipe>> {
     bool disablePipe2()
     {
         RETURN_IF_TRUE_CONSTEXPR(Pipe != DCMIPP_PIPE2);
+        RETURN_IF_FALSE(HAL_DCMIPP_PIPE_CSI_DisableShare(Handle, DCMIPP_PIPE2) == HAL_OK);
         RETURN_IF_FALSE(HAL_DCMIPP_CSI_PIPE_Stop(Handle, DCMIPP_PIPE2, DCMIPP_VIRTUAL_CHANNEL1) ==
                         HAL_OK);
         return true;
@@ -53,14 +54,11 @@ class Stm32Pipe final : public IspBase<Stm32Pipe<Handle, Pipe>> {
 
   private:
     /* Коррекция битых пикселей */
-    bool configBadPixelRemovalImpl(uint32_t strength) { ISP_CALL(bpc, Bpc, config(strength)); }
-    bool enableBadPixelRemovalImpl() { ISP_CALL(bpc, Bpc, enable()); }
-    bool disableBadPixelRemovalImpl() { ISP_CALL(bpc, Bpc, disable()); }
+    bool configBadPixelImpl(uint32_t strength) { ISP_CALL(bpc, Bpc, config(strength)); }
+    bool enableBadPixelImpl() { ISP_CALL(bpc, Bpc, enable()); }
+    bool disableBadPixelImpl() { ISP_CALL(bpc, Bpc, disable()); }
     bool readBadPixelCountImpl(uint32_t *count) { ISP_CALL(bpc, Bpc, readCount(count)); }
-    bool setBadPixelAutoImpl(bool on) { ISP_CALL(bpc, Bpc, setAuto(on)); }
-    bool badPixelAutoStepImpl(uint32_t gainMdb) { ISP_CALL(bpc, Bpc, autoStep(gainMdb)); }
     uint32_t badPixelStrengthImpl() { ISP_CALL_OR(bpc, Bpc, 0u, strength()); }
-    bool badPixelAutoImpl() { ISP_CALL_OR(bpc, Bpc, false, autoEnabled()); }
     bool badPixelEnabledImpl() { ISP_CALL_OR(bpc, Bpc, false, isEnabled()); }
 
     /* Черный уровень */
