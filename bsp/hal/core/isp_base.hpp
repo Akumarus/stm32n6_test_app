@@ -17,6 +17,12 @@ struct IspTypes
         uint32_t red = 1000;
         uint32_t green = 1000;
         uint32_t blue = 1000;
+
+        static constexpr WBGain make(uint32_t red = 1000, uint32_t green = 1000,
+                                     uint32_t blue = 1000)
+        {
+            return {red, green, blue};
+        }
     };
 
     struct BlackLevel
@@ -24,27 +30,57 @@ struct IspTypes
         uint8_t red = 0;
         uint8_t green = 0;
         uint8_t blue = 0;
+
+        static constexpr BlackLevel make(uint8_t red = 0, uint8_t green = 0, uint8_t blue = 0)
+        {
+            return {red, green, blue};
+        }
     };
 
     struct Contrast
     {
         uint8_t lum[9] = {16, 16, 16, 16, 16, 16, 16, 16, 16};
+
+        static constexpr Contrast make()
+        {
+            return {};
+        }
+
+        static constexpr Contrast make(const uint8_t (&values)[9])
+        {
+            Contrast result{};
+            for (uint8_t i = 0; i < 9; ++i)
+                result.lum[i] = values[i];
+            return result;
+        }
     };
 
     struct CropSize
     {
-        uint32_t hStart;
-        uint32_t vStart;
-        uint32_t hSize;
-        uint32_t vSize;
+        uint32_t hStart = 0;
+        uint32_t vStart = 0;
+        uint32_t hSize = 0;
+        uint32_t vSize = 0;
+
+        static constexpr CropSize make(uint32_t hStart = 0, uint32_t vStart = 0,
+                                       uint32_t hSize = 0, uint32_t vSize = 0)
+        {
+            return {hStart, vStart, hSize, vSize};
+        }
     };
 
     struct DownSize
     {
-        uint32_t hInp;
-        uint32_t vInp;
-        uint32_t hOut;
-        uint32_t vOut;
+        uint32_t hInp = 0;
+        uint32_t vInp = 0;
+        uint32_t hOut = 0;
+        uint32_t vOut = 0;
+
+        static constexpr DownSize make(uint32_t hInp = 0, uint32_t vInp = 0, uint32_t hOut = 0,
+                                       uint32_t vOut = 0)
+        {
+            return {hInp, vInp, hOut, vOut};
+        }
     };
 
     struct Config
