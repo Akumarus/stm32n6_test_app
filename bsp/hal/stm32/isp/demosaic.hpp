@@ -39,13 +39,13 @@ class Demosaic {
     static bool isEnabled() { return isEnable; }
 
   private:
-    static uint32_t toHalRgb(Inp inp)
+    static uint32_t toHalRgb(IspTypes::Inp inp)
     {
         switch (inp) {
-            case Inp::Rggb: return DCMIPP_RAWBAYER_RGGB;
-            case Inp::Grbg: return DCMIPP_RAWBAYER_GRBG;
-            case Inp::Gbrg: return DCMIPP_RAWBAYER_GBRG;
-            case Inp::Bggr: return DCMIPP_RAWBAYER_BGGR;
+            case IspTypes::Inp::Rggb: return DCMIPP_RAWBAYER_RGGB;
+            case IspTypes::Inp::Grbg: return DCMIPP_RAWBAYER_GRBG;
+            case IspTypes::Inp::Gbrg: return DCMIPP_RAWBAYER_GBRG;
+            case IspTypes::Inp::Bggr: return DCMIPP_RAWBAYER_BGGR;
         }
         return DCMIPP_RAWBAYER_RGGB;
     }
