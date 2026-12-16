@@ -1,11 +1,12 @@
 #pragma once
 #include "../../macro.hpp"
+#include "caps.hpp"
 #include "dcmipp.h"
 
 template <DCMIPP_HandleTypeDef *Handle, uint32_t Pipe>
 class Gamma {
     static_assert(Handle != nullptr, "DCMIPP handle must not be null");
-    static_assert(Pipe == DCMIPP_PIPE1 || Pipe == DCMIPP_PIPE2,
+    static_assert(Stm32PipeCaps<Pipe>::gamma,
                   "Gamma is available only on DCMIPP pipe 1 and pipe 2");
 
   public:

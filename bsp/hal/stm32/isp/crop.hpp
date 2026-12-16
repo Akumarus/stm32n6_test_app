@@ -1,13 +1,13 @@
 #pragma once
 #include "../../core/isp_base.hpp"
 #include "../../macro.hpp"
+#include "caps.hpp"
 #include "dcmipp.h"
 
 template <DCMIPP_HandleTypeDef *Handle, uint32_t Pipe>
 class Crop {
     static_assert(Handle != nullptr, "DCMIPP handle must not be null");
-    static_assert(Pipe == DCMIPP_PIPE0 || Pipe == DCMIPP_PIPE1 || Pipe == DCMIPP_PIPE2,
-                  "Invalid DCMIPP pipe");
+    static_assert(Stm32PipeCaps<Pipe>::crop, "Crop is not available on this pipe");
 
   public:
     using Config = IspTypes::CropSize;

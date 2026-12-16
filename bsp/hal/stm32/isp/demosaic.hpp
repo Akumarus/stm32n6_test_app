@@ -1,12 +1,13 @@
 #pragma once
 #include "../../core/isp_base.hpp"
 #include "../../macro.hpp"
+#include "caps.hpp"
 #include "dcmipp.h"
 
 template <DCMIPP_HandleTypeDef *Handle, uint32_t Pipe>
 class Demosaic {
     static_assert(Handle != nullptr, "DCMIPP handle must not be null");
-    static_assert(Pipe == DCMIPP_PIPE1, "Demosaic is available only on DCMIPP pipe 1");
+    static_assert(Stm32PipeCaps<Pipe>::demosaic, "Demosaic is available only on DCMIPP pipe 1");
 
   public:
     static bool config(IspTypes::Inp inp)

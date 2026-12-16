@@ -29,3 +29,19 @@
             (value) = (high);                                                                      \
         }                                                                                          \
     } while (0)
+
+#define ISP_APPLY(condition, ...)                                                                  \
+    do {                                                                                           \
+        if constexpr (condition)                                                                   \
+            return (__VA_ARGS__);                                                                  \
+        else                                                                                       \
+            return true;                                                                           \
+    } while (0)
+
+#define ISP_APPLY_OR(condition, fallback, ...)                                                     \
+    do {                                                                                           \
+        if constexpr (condition)                                                                   \
+            return (__VA_ARGS__);                                                                  \
+        else                                                                                       \
+            return (fallback);                                                                     \
+    } while (0)
