@@ -16,6 +16,7 @@ struct Stm32PipeCaps<DCMIPP_PIPE0> {
     static constexpr bool rgb2yuv = false;
     static constexpr bool gamma = false;
     static constexpr bool format = false;
+    static constexpr bool stats = false;
 };
 
 template <>
@@ -30,6 +31,7 @@ struct Stm32PipeCaps<DCMIPP_PIPE1> {
     static constexpr bool rgb2yuv = true;
     static constexpr bool gamma = true;
     static constexpr bool format = true;
+    static constexpr bool stats = true;
 };
 
 template <>
@@ -44,4 +46,5 @@ struct Stm32PipeCaps<DCMIPP_PIPE2> {
     static constexpr bool rgb2yuv = false;
     static constexpr bool gamma = true;
     static constexpr bool format = true;
+    static constexpr bool stats = false;
 };

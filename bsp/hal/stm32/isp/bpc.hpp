@@ -53,12 +53,10 @@ class Bpc {
 
     static bool autoStep(uint32_t gainMdb)
     {
-        if (!autoEnable || !isEnable)
-            return false;
+        RETURN_IF_FALSE(autoEnable && isEnable);
 
         uint32_t bad = 0;
-        if (!readCount(&bad))
-            return false;
+        RETURN_IF_FALSE(readCount(&bad));
 
         if (autoLpf == 0)
             autoLpf = bad;
@@ -68,8 +66,7 @@ class Bpc {
         /* Нет ни одного исправленного пикселя — нет причин усиливать фильтр.
            Иначе на чистой матрице STRENGTH уходит в максимум и начинает
            «исправлять» тонкие светлые линии и края объектов. */
-        if (autoLpf == 0)
-            return false;
+        RETURN_IF_ZERO(autoLpf);
 
         uint32_t gainCode = gainMdb / 300u;
         CLAMP_VALUE(gainCode, 0u, 100u);
@@ -85,8 +82,7 @@ class Bpc {
         else if (autoLpf < minBad && strength < maxStrength)
             ++strength;
 
-        if (strength == currentStrength)
-            return false;
+        RETURN_IF_TRUE(strength == currentStrength);
 
         return config(strength);
     }

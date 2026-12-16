@@ -1,22 +1,36 @@
 #pragma once
 
-#define RETURN_IF_FALSE(expr)                                                                      \
+#define RETURN_IF_FALSE(...)                                                                       \
     do {                                                                                           \
-        if (!(expr)) {                                                                             \
+        if (!(__VA_ARGS__)) {                                                                      \
             return false;                                                                          \
         }                                                                                          \
     } while (0)
 
-#define RETURN_IF_NULL(expr)                                                                       \
+#define RETURN_IF_TRUE(...)                                                                        \
     do {                                                                                           \
-        if ((expr) == nullptr) {                                                                   \
+        if (__VA_ARGS__) {                                                                         \
             return false;                                                                          \
         }                                                                                          \
     } while (0)
 
-#define RETURN_IF_ZERO(expr)                                                                       \
+#define RETURN_IF_TRUE_CONSTEXPR(...)                                                              \
     do {                                                                                           \
-        if ((expr) == 0) {                                                                         \
+        if constexpr (__VA_ARGS__) {                                                               \
+            return false;                                                                          \
+        }                                                                                          \
+    } while (0)
+
+#define RETURN_IF_NULL(...)                                                                        \
+    do {                                                                                           \
+        if ((__VA_ARGS__) == nullptr) {                                                            \
+            return false;                                                                          \
+        }                                                                                          \
+    } while (0)
+
+#define RETURN_IF_ZERO(...)                                                                        \
+    do {                                                                                           \
+        if ((__VA_ARGS__) == 0) {                                                                  \
             return false;                                                                          \
         }                                                                                          \
     } while (0)

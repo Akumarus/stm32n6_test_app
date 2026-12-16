@@ -7,6 +7,7 @@
 #include "i2c.hpp"
 #include "imx335.hpp"
 #include "isp.hpp"
+#include "isp/stats/blc_calibration.hpp"
 #include "jpeg.hpp"
 #include "protocol.hpp"
 #include "psram.hpp"
@@ -410,8 +411,6 @@ extern "C" int main(void)
     if (!Ui::Init())
         Error_Handler();
 
-    if (!previewIsp.enableShare())
-        Error_Handler();
     if (!ApplyPreviewMode(previewIsp, Display::Width, Display::Height, bootRes.sensorWidth,
                           bootRes.sensorHeight))
         Error_Handler();
@@ -470,8 +469,8 @@ extern "C" int main(void)
             const bool started = StartVideoStream(csi, videoFormat);
             bool ok = false;
             if (started)
-                ok = isp.calibrateBlackLevel(raw.sensorWidth, raw.sensorHeight, bitDepth, &r, &g,
-                                             &b);
+                ok = BlcCalibration<&hdcmipp, DCMIPP_PIPE1>::calibrate(
+                    raw.sensorWidth, raw.sensorHeight, bitDepth, &r, &g, &b);
             csi.disableStream();
             StartVideoCapture(csi, videoFormat);
 
