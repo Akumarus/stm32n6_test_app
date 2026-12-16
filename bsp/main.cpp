@@ -6,7 +6,7 @@
 #include "hpdma.h"
 #include "i2c.hpp"
 #include "imx335.hpp"
-#include "isp.hpp"
+#include "isp/isp.hpp"
 #include "isp/stats/bpc_auto.hpp"
 #include "isp/stats/blc_calibration.hpp"
 #include "jpeg.hpp"
@@ -15,6 +15,9 @@
 #include "sccb.hpp"
 #include "ui.hpp"
 #include "video_format.hpp"
+
+using IspPipe1 = Isp<&hdcmipp, DCMIPP_PIPE1>;
+using IspPipe2 = Isp<&hdcmipp, DCMIPP_PIPE2>;
 
 /* Разрешение */
 static uint32_t width = 640;

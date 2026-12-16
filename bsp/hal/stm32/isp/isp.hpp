@@ -21,8 +21,8 @@
     ISP_APPLY_OR(Caps::cap, fallback, ::Stage<Handle, Pipe>::call)
 
 template <DCMIPP_HandleTypeDef *Handle, uint32_t Pipe>
-class Stm32Pipe final : public IspBase<Stm32Pipe<Handle, Pipe>> {
-    friend class IspBase<Stm32Pipe<Handle, Pipe>>;
+class Isp final : public IspBase<Isp<Handle, Pipe>> {
+    friend class IspBase<Isp<Handle, Pipe>>;
     static_assert(Handle != nullptr, "DCMIPP handle must not be null");
 
     using Caps = Stm32PipeCaps<Pipe>;
