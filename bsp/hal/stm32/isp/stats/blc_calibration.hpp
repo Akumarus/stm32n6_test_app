@@ -71,7 +71,7 @@ class BlcCalibration {
         }
 
         IspTypes::Config config = {};
-        config.blackLevel = IspTypes::BlackLevel::make(blc[0], blc[1], blc[2]);
+        config.blackLevel = IspTypes::BlackLevel(blc[0], blc[1], blc[2]);
 
         RETURN_IF_FALSE(isp.blc().config(&config.blackLevel));
         RETURN_IF_FALSE(isp.blc().enable());

@@ -1,48 +1,47 @@
 #include "camera_command_handler.hpp"
 #include "../hal/stm32/isp/stats/bpc_auto.hpp"
 
-CameraCommandHandler::CameraCommandHandler(Cam &cam, Pipe2<&hdcmipp> &isp,
-                                           Pipe2<&hdcmipp>::Config &ispConfig)
-    : cam_(cam), isp_(isp), ispConfig_(ispConfig)
-{
-}
+CameraCommandHandler::CameraCommandHandler(Video<Pipe2<&hdcmipp>> &video) : video_(video) {}
 
 void CameraCommandHandler::OnExposure(uint32_t us)
 {
-    cam_.setExposure(us);
+    video_.setExposure(us);
 }
 
 void CameraCommandHandler::OnGain(uint32_t milliDb)
 {
-    cam_.setGain(milliDb);
+    video_.setGain(milliDb);
 }
 
 void CameraCommandHandler::OnExposureGain(uint32_t us, uint32_t milliDb)
 {
-    cam_.setExposureGain(us, milliDb);
+    video_.setExposureGain(us, milliDb);
 }
 
 void CameraCommandHandler::OnWhiteBalance(uint32_t rMilli, uint32_t gMilli, uint32_t bMilli)
 {
-    ispConfig_.wb.red = rMilli;
-    ispConfig_.wb.green = gMilli;
-    ispConfig_.wb.blue = bMilli;
-    isp_.wb().config(&ispConfig_.wb, ispConfig_.exposure);
+    auto &cfg = video_.config();
+    cfg.wb.red = rMilli;
+    cfg.wb.green = gMilli;
+    cfg.wb.blue = bMilli;
+    video_.isp().wb().config(&cfg.wb, cfg.exposure);
 }
 
 void CameraCommandHandler::OnIspExposure(uint32_t milli)
 {
-    ispConfig_.exposure = milli;
-    isp_.wb().config(&ispConfig_.wb, ispConfig_.exposure);
+    auto &cfg = video_.config();
+    cfg.exposure = milli;
+    video_.isp().wb().config(&cfg.wb, cfg.exposure);
 }
 
 void CameraCommandHandler::OnBlackLevel(uint32_t red, uint32_t green, uint32_t blue)
 {
-    ispConfig_.blackLevel.red = uint8_t(red);
-    ispConfig_.blackLevel.green = uint8_t(green);
-    ispConfig_.blackLevel.blue = uint8_t(blue);
-    isp_.blc().config(&ispConfig_.blackLevel);
-    isp_.blc().enable();
+    auto &cfg = video_.config();
+    cfg.blackLevel.red = uint8_t(red);
+    cfg.blackLevel.green = uint8_t(green);
+    cfg.blackLevel.blue = uint8_t(blue);
+    video_.isp().blc().config(&cfg.blackLevel);
+    video_.isp().blc().enable();
 }
 
 void CameraCommandHandler::OnBlackLevelCalibrate()
@@ -52,50 +51,51 @@ void CameraCommandHandler::OnBlackLevelCalibrate()
 
 void CameraCommandHandler::OnContrastEnable(bool on)
 {
-    ispConfig_.contrastEnabled = on;
+    video_.config().contrastEnabled = on;
     if (on)
-        isp_.contrast().enable();
+        video_.isp().contrast().enable();
     else
-        isp_.contrast().disable();
+        video_.isp().contrast().disable();
 }
 
 void CameraCommandHandler::OnContrastLut(const uint32_t *lum)
 {
     if (lum == nullptr)
         return;
+    auto &cfg = video_.config();
     for (uint8_t i = 0; i < 9; ++i)
-        ispConfig_.contrast.lum[i] = uint8_t(lum[i] > 63u ? 63u : lum[i]);
-    isp_.contrast().config(&ispConfig_.contrast);
+        cfg.contrast.lum[i] = uint8_t(lum[i] > 63u ? 63u : lum[i]);
+    video_.isp().contrast().config(&cfg.contrast);
 }
 
 void CameraCommandHandler::OnGammaEnable(bool on)
 {
-    ispConfig_.gammaEnabled = on;
+    video_.config().gammaEnabled = on;
     if (on)
-        isp_.gamma().enable();
+        video_.isp().gamma().enable();
     else
-        isp_.gamma().disable();
+        video_.isp().gamma().disable();
 }
 
 void CameraCommandHandler::OnBadPixelEnable(bool on)
 {
-    ispConfig_.badPixel.enabled = on;
+    video_.config().badPixel.enabled = on;
     if (on)
-        isp_.bpc().enable();
+        video_.isp().bpc().enable();
     else
-        isp_.bpc().disable();
+        video_.isp().bpc().disable();
 }
 
 void CameraCommandHandler::OnBadPixelStrength(uint32_t strength)
 {
-    ispConfig_.badPixel.strength = uint8_t(strength > 255u ? 255u : strength);
-    BpcAuto<Pipe2<&hdcmipp>>::set(isp_, false);
-    isp_.bpc().config(strength);
+    video_.config().badPixel.strength = uint8_t(strength > 255u ? 255u : strength);
+    BpcAuto<Pipe2<&hdcmipp>>::set(video_.isp(), false);
+    video_.isp().bpc().config(strength);
 }
 
 void CameraCommandHandler::OnBadPixelAuto(bool on)
 {
-    BpcAuto<Pipe2<&hdcmipp>>::set(isp_, on);
+    BpcAuto<Pipe2<&hdcmipp>>::set(video_.isp(), on);
 }
 
 void CameraCommandHandler::OnBadPixelStatus()

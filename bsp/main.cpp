@@ -1,5 +1,4 @@
 #include "main.h"
-#include "cam/cam.hpp"
 #include "camera_command_handler.hpp"
 #include "cdc.hpp"
 #include "csi.hpp"
@@ -14,6 +13,7 @@
 #include "protocol.hpp"
 #include "psram.hpp"
 #include "ui.hpp"
+#include "video/video.hpp"
 
 /* Стартовый адрес и размер jpg */
 static uint8_t *jpgImage = (uint8_t *)0x91000000;
@@ -61,33 +61,21 @@ extern "C" int main(void)
 
     static Psram psram;
     psram.Init();
-    static Cam cam;
-    cam.init();
     Cdc::Init();
 
-    static Pipe2<&hdcmipp> isp;
-    static Pipe3<&hdcmipp> previewIsp;
-    Pipe2<&hdcmipp>::Config ispConfig{};
-    ispConfig.inp = Pipe2<&hdcmipp>::Inp::Rggb;
-    ispConfig.wb.red = 1930;
-    ispConfig.wb.green = 1000;
-    ispConfig.wb.blue = 1780;
-    ispConfig.bits = 10;
+    static Video<Pipe2<&hdcmipp>> camera;
+    static Video<Pipe3<&hdcmipp>> display;
+    BpcAuto<Pipe2<&hdcmipp>>::set(camera.isp(), false);
 
-    BpcAuto<Pipe2<&hdcmipp>>::set(isp, false);
-
-    cam.setExposure(30000);
-
-    static CameraCommandHandler commands(cam, isp, ispConfig);
+    static CameraCommandHandler commands(camera);
     static Protocol protocol;
 
     static Jpeg jpeg;
     const OutputResolution bootRes = Protocol::ResolveOutput(0, 0);
 
-    if (!cam.configureVideoMode(bootRes, videoFormat, ispConfig) || !isp.config(ispConfig) ||
-        !isp.enable())
+    if (!camera.init(bootRes, videoFormat))
         Error_Handler();
-    if (!jpeg.Init(cam.width(), cam.height(), 82, videoFormat))
+    if (!jpeg.Init(camera.width(), camera.height(), 82, videoFormat))
         Error_Handler();
 
     SystemIsolation_Config();
@@ -95,14 +83,12 @@ extern "C" int main(void)
     Display::Init();
     Ui::Init();
 
-    Pipe3<&hdcmipp>::Config previewConfig{};
-    if (!cam.configurePreviewMode(Display::Width, Display::Height, bootRes.sensorWidth,
-                                  bootRes.sensorHeight, previewConfig) ||
-        !previewIsp.config(previewConfig) || !previewIsp.enable())
+    const OutputResolution displayRes{bootRes.sensorWidth, bootRes.sensorHeight, Display::Width,
+                                      Display::Height, 0, 0};
+    if (!display.init(displayRes, VideoFormat::Rgb565,
+                      uint32_t(uintptr_t(Display::FrameBuffer()))))
         Error_Handler();
-    if (!previewIsp.enablePipe2(uint32_t(uintptr_t(Display::FrameBuffer()))))
-        Error_Handler();
-    cam.startCapture();
+    camera.startCapture();
 
     uint32_t encodedFrames = 0;
 
@@ -121,7 +107,7 @@ extern "C" int main(void)
         static uint32_t bprTick = HAL_GetTick();
         if (now - bprTick >= 500u) {
             bprTick = now;
-            BpcAuto<Pipe2<&hdcmipp>>::step(isp, cam.gainMdb());
+            BpcAuto<Pipe2<&hdcmipp>>::step(camera.isp(), camera.gainMdb());
         }
 
         protocol.Poll(commands);
@@ -130,17 +116,14 @@ extern "C" int main(void)
             commands.ApplyPendingConfiguration(sensorMode, bitDepth, outputMode, videoFormat);
 
             OutputResolution res = Protocol::ResolveOutput(outputMode, sensorMode);
-
-            // previewIsp.stopPreview();
-            cam.stop();
-            cam.setMode(sensorMode, bitDepth);
-            cam.configBitDepth(bitDepth);
-            if (!cam.configureVideoMode(res, videoFormat, ispConfig) || !isp.config(ispConfig) ||
-                !isp.enable())
+            camera.stop();
+            camera.setMode(sensorMode, bitDepth);
+            camera.configBitDepth(bitDepth);
+            if (!camera.configure(res, videoFormat))
                 Error_Handler();
-            if (!jpeg.Init(cam.width(), cam.height(), 82, videoFormat))
+            if (!jpeg.Init(camera.width(), camera.height(), 82, videoFormat))
                 Error_Handler();
-            cam.startCapture();
+            camera.startCapture();
         }
 
         if (!protocol.IsSending() && commands.TakeBlackLevelCalibration()) {
@@ -149,48 +132,46 @@ extern "C" int main(void)
             uint8_t g = 0;
             uint8_t b = 0;
 
-            cam.stop();
-            const bool started = cam.startStream();
+            camera.stop();
+            const bool started = camera.startStream();
             bool ok = false;
             if (started)
                 ok = BlcCalibration<Pipe2<&hdcmipp>>::calibrate(
-                    isp, raw.sensorWidth, raw.sensorHeight, bitDepth, &r, &g, &b);
-            if (ok) {
-                ispConfig.blackLevel.red = r;
-                ispConfig.blackLevel.green = g;
-                ispConfig.blackLevel.blue = b;
-            }
-            cam.stop();
-            cam.startCapture();
+                    camera.isp(), raw.sensorWidth, raw.sensorHeight, bitDepth, &r, &g, &b);
+            if (ok)
+                camera.config().blackLevel = IspTypes::BlackLevel(r, g, b);
+            camera.stop();
+            camera.startCapture();
 
             protocol.StartBlackLevelFrame(ok, r, g, b);
         }
 
         if (!protocol.IsSending() && commands.TakeBadPixelStatus()) {
             uint32_t bad = 0;
-            (void)isp.bpc().readCount(&bad);
-            const uint8_t flags = uint8_t((isp.bpc().isEnabled() ? 1u : 0u) |
+            auto &pipe = camera.isp();
+            (void)pipe.bpc().readCount(&bad);
+            const uint8_t flags = uint8_t((pipe.bpc().isEnabled() ? 1u : 0u) |
                                           (BpcAuto<Pipe2<&hdcmipp>>::isEnabled() ? 2u : 0u));
-            protocol.StartBadPixelFrame(flags, uint8_t(isp.bpc().strength()), uint16_t(bad));
+            protocol.StartBadPixelFrame(flags, uint8_t(pipe.bpc().strength()), uint16_t(bad));
         }
 
         if (Csi1::IsReady() && !protocol.IsSending()) {
             uint32_t len = 0;
             if (videoFormat == VideoFormat::Rgb565) {
                 /* DCMIPP уже отдал RGB565, VENC сам делает RGB→YUV420. */
-                len = jpeg.EncodeRgb(cam.frameBuffer(), jpgImage, jpgImageLen);
+                len = jpeg.EncodeRgb(camera.frameBuffer(), jpgImage, jpgImageLen);
             } else {
                 /* DCMIPP YUV420_3 = YV12 (Y, V, U), а VENC ждёт Cb=U, Cr=V. */
-                uint8_t *y = cam.frameBuffer();
-                uint8_t *v = y + cam.rawImageYLen();
-                uint8_t *u = v + cam.rawImageCLen();
+                uint8_t *y = camera.frameBuffer();
+                uint8_t *v = y + camera.rawImageYLen();
+                uint8_t *u = v + camera.rawImageCLen();
                 len = jpeg.Encode(y, u, v, jpgImage, jpgImageLen);
             }
-            cam.startCapture();
+            camera.startCapture();
             if (len) {
                 ++encodedFrames;
-                protocol.StartJpegFrame(jpgImage, len, uint16_t(cam.width()),
-                                        uint16_t(cam.height()));
+                protocol.StartJpegFrame(jpgImage, len, uint16_t(camera.width()),
+                                        uint16_t(camera.height()));
             }
         }
 

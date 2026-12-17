@@ -1,14 +1,13 @@
 #pragma once
-#include "../cam/cam.hpp"
 #include "../hal/stm32/isp/pipe2.hpp"
+#include "../video/video.hpp"
 #include "protocol.hpp"
 
 /* Применяет команды хоста к железу и накапливает смену режимов,
    пока идёт отправка кадра. */
 class CameraCommandHandler : public ProtocolHandler {
   public:
-    explicit CameraCommandHandler(Cam &cam, Pipe2<&hdcmipp> &isp,
-                                  Pipe2<&hdcmipp>::Config &ispConfig);
+    explicit CameraCommandHandler(Video<Pipe2<&hdcmipp>> &video);
 
     void OnExposure(uint32_t us) override;
     void OnGain(uint32_t milliDb) override;
@@ -36,9 +35,7 @@ class CameraCommandHandler : public ProtocolHandler {
                                    VideoFormat &videoFormat);
 
   private:
-    Cam &cam_;
-    Pipe2<&hdcmipp> &isp_;
-    Pipe2<&hdcmipp>::Config &ispConfig_;
+    Video<Pipe2<&hdcmipp>> &video_;
     int pendingSensorMode_ = -1;
     int pendingBitDepth_ = -1;
     int pendingOutputMode_ = -1;
