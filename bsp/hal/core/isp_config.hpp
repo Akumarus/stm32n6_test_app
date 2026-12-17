@@ -107,6 +107,18 @@ struct IspTypes
         DownSize ds;
 
         constexpr Config() = default;
+        constexpr Config(const Config &base, uint16_t wInp, uint16_t hInp, uint32_t wOut,
+                         uint32_t hOut, Out fmt, CropSize cs, DownSize ds)
+            : Config(base)
+        {
+            this->wInp = wInp;
+            this->hInp = hInp;
+            this->wOut = wOut;
+            this->hOut = hOut;
+            this->fmt = fmt;
+            this->cs = cs;
+            this->ds = ds;
+        }
     };
 
     struct RawFrame
