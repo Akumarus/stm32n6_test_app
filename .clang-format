@@ -5,6 +5,8 @@ ColumnLimit: 100
 IndentCaseLabels: true
 BreakTemplateDeclarations: Yes
 AllowShortCaseLabelsOnASingleLine: true
+AllowShortFunctionsOnASingleLine: Inline
+RequiresClausePosition: SingleLine
 BreakBeforeBraces: Custom
 BraceWrapping:
   AfterFunction: true

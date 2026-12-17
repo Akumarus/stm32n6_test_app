@@ -80,6 +80,12 @@ struct IspTypes
         }
     };
 
+    struct BadPixel
+    {
+        uint8_t strength = 0;
+        bool enabled = true;
+    };
+
     struct Config
     {
         uint16_t wInp = 0;
@@ -93,59 +99,41 @@ struct IspTypes
         uint32_t exposure = 1000;
         BlackLevel blackLevel;
         Contrast contrast;
+        bool contrastEnabled = false;
+        bool gammaEnabled = false;
+        BadPixel badPixel;
         CropSize cs;
         DownSize ds;
     };
+
+    struct RawFrame
+    {
+        const uint8_t *data = nullptr;
+        uint32_t size = 0;
+    };
+
+    struct ProcessedFrame
+    {
+        const uint8_t *data = nullptr;
+        uint32_t size = 0;
+    };
+
+    using RawConfig = Config;
+    using ProcessConfig = Config;
+    using PostConfig = Config;
 };
 
 template <class Derived>
 class IspBase : public IspTypes {
   public:
-    /* Processing */
-    bool configBadPixel(uint32_t strength) { return self().configBadPixelImpl(strength); }
-    bool enableBadPixel() { return self().enableBadPixelImpl(); }
-    bool disableBadPixel() { return self().disableBadPixelImpl(); }
-    bool readBadPixelCount(uint32_t *count) { return self().readBadPixelCountImpl(count); }
-    uint32_t badPixelStrength() { return self().badPixelStrengthImpl(); }
-    bool badPixelEnabled() { return self().badPixelEnabledImpl(); }
-
-    bool configBlackLevel(Config *config) { return self().configBlackLevelImpl(config); }
-    bool enableBlackLevel() { return self().enableBlackLevelImpl(); }
-    bool disableBlackLevel() { return self().disableBlackLevelImpl(); }
-
-    bool configContrast(Config *config) { return self().configContrastImpl(config); }
-    bool enableContrast() { return self().enableContrastImpl(); }
-    bool disableContrast() { return self().disableContrastImpl(); }
-
-    bool configWhiteBalance(Config *config) { return self().configWhiteBalanceImpl(config); };
-    bool enableWhiteBalance() { return self().enableWhiteBalanceImpl(); }
-    bool disableWhiteBalance() { return self().disableWhiteBalanceImpl(); }
-
-    bool configDemosaicing(Config *config) { return self().configDemosaicingImpl(config); }
-    bool enableDemosaicing() { return self().enableDemosaicingImpl(); }
-    bool disableDemosaicing() { return self().disableDemosaicingImpl(); }
-
-    /* Post-processing */
-    bool configFormat(Config *config) { return self().configFormatImpl(config); }
-    bool configCrop(Config *config) { return self().configCropImpl(config); }
-    bool enableCrop() { return self().enableCropImpl(); }
-    bool disableCrop() { return self().disableCropImpl(); }
-
-    bool configDownsize(Config *config) { return self().configDownsizeImpl(config); }
-    bool enableDownsize() { return self().enableDownsizeImpl(); }
-    bool disableDownsize() { return self().disableDownsizeImpl(); }
-
-    bool configRgb2Yuv() { return self().configRgb2YuvImpl(); }
-    bool enableRgb2Yuv() { return self().enableRgb2YuvImpl(); }
-    bool disableRgb2Yuv() { return self().disableRgb2YuvImpl(); }
-
-    bool enableGamma() { return self().enableGammaImpl(); }
-    bool disableGamma() { return self().disableGammaImpl(); }
-
     IspBase() = default;
     ~IspBase() = default;
 
+    bool config(const Config &config) { return self().configImpl(config); }
+    bool enable() { return self().enableImpl(); }
+    bool disable() { return self().disableImpl(); }
+
   private:
     Derived &self() { return static_cast<Derived &>(*this); }
-    Config config = {};
+    const Derived &self() const { return static_cast<const Derived &>(*this); }
 };

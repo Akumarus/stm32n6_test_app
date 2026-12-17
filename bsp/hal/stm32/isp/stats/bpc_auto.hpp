@@ -10,17 +10,17 @@ class BpcAuto {
         autoLpf = 0;
 
         if (on)
-            return isp.configBadPixel(0);
+            return isp.bpc().config(0);
 
         return true;
     }
 
     static bool step(Isp &isp, uint32_t gainMdb)
     {
-        RETURN_IF_FALSE(autoEnable && isp.badPixelEnabled());
+        RETURN_IF_FALSE(autoEnable && isp.bpc().isEnabled());
 
         uint32_t bad = 0;
-        RETURN_IF_FALSE(isp.readBadPixelCount(&bad));
+        RETURN_IF_FALSE(isp.bpc().readCount(&bad));
 
         if (autoLpf == 0)
             autoLpf = bad;
@@ -40,7 +40,7 @@ class BpcAuto {
         const uint32_t minBad = 30u + gainCode;
         const uint32_t maxStrength = 3u + gainCode / 50u; /* 3..5, не 7 */
 
-        const uint32_t currentStrength = isp.badPixelStrength();
+        const uint32_t currentStrength = isp.bpc().strength();
         uint32_t strength = currentStrength;
         if (autoLpf > maxBad && strength > 0u)
             --strength;
@@ -49,7 +49,7 @@ class BpcAuto {
 
         RETURN_IF_TRUE(strength == currentStrength);
 
-        return isp.configBadPixel(strength);
+        return isp.bpc().config(strength);
     }
 
     static bool isEnabled() { return autoEnable; }
