@@ -1,4 +1,5 @@
 #include "main.h"
+#include "cam/cam.hpp"
 #include "cdc.hpp"
 #include "csi.hpp"
 #include "display.hpp"
@@ -46,17 +47,6 @@ static uint32_t RawImageAddr()
     return uint32_t(uintptr_t(rawImage));
 }
 
-/* DCMIPP YUV420_3 = YV12: в памяти сначала Y, затем V, затем U.
-   HAL называет эти адреса UAddress/VAddress, поэтому порядок сохраняем
-   как в рабочем YUV-варианте, а при кодировании меняем Cb/Cr местами. */
-static DCMIPP_FullPlanarDstAddressTypeDef Planes()
-{
-    uint8_t *y = rawImage;
-    uint8_t *v = y + rawImageYLen;
-    uint8_t *u = v + rawImageCLen;
-    return {uint32_t(uintptr_t(y)), uint32_t(uintptr_t(v)), uint32_t(uintptr_t(u))};
-}
-
 /* Заполняет часть Config, отвечающую за вход, crop, downsize и packer. */
 static void FillModeConfig(Pipe2<&hdcmipp>::Config &cfg, uint32_t inW, uint32_t inH,
                            uint32_t outW, uint32_t outH, uint32_t cropStart, uint32_t cropSize,
@@ -91,6 +81,15 @@ static bool ApplyIspVideoMode(Pipe2<&hdcmipp> &isp, Pipe2<&hdcmipp>::Config &cfg
     return isp.config(cfg) && isp.enable();
 }
 
+/* Настройка кадра: размер буфера, адрес/формат CSI и конфигурация Pipe2. */
+static bool ConfigureVideoMode(Cam &cam, Pipe2<&hdcmipp> &isp, Pipe2<&hdcmipp>::Config &cfg,
+                               const OutputResolution &res, VideoFormat format)
+{
+    SetFrameSize(res.width, res.height);
+    RETURN_IF_FALSE(cam.config(RawImageAddr(), width, height, format));
+    return ApplyIspVideoMode(isp, cfg, res, format);
+}
+
 /* pipe2: RGB565 для LCD, вертикальный кроп под соотношение сторон. */
 static bool ApplyPreviewMode(Pipe3<&hdcmipp> &previewIsp, uint32_t outW, uint32_t outH,
                              uint32_t inW, uint32_t inH)
@@ -107,32 +106,6 @@ static bool ApplyPreviewMode(Pipe3<&hdcmipp> &previewIsp, uint32_t outW, uint32_
     Pipe2<&hdcmipp>::Config cfg = {};
     FillModeConfig(cfg, inW, inH, outW, outH, cropStart, cropH, Pipe2<&hdcmipp>::Out::Rgb565);
     return previewIsp.config(cfg) && previewIsp.enable();
-}
-
-static bool StartVideoCapture(Csi1 &csi, VideoFormat format)
-{
-    if (format == VideoFormat::Rgb565) {
-        if (!csi.configAddress(RawImageAddr()))
-            return false;
-    } else {
-        DCMIPP_FullPlanarDstAddressTypeDef planes = Planes();
-        if (!csi.configAddress(&planes))
-            return false;
-    }
-    return csi.enableCapture();
-}
-
-static bool StartVideoStream(Csi1 &csi, VideoFormat format)
-{
-    if (format == VideoFormat::Rgb565) {
-        if (!csi.configAddress(RawImageAddr()))
-            return false;
-    } else {
-        DCMIPP_FullPlanarDstAddressTypeDef planes = Planes();
-        if (!csi.configAddress(&planes))
-            return false;
-    }
-    return csi.enableStream();
 }
 
 /* VENC требует, чтобы входные и выходные буферы были в некэшируемой памяти:
@@ -327,8 +300,8 @@ extern "C" int main(void)
     static I2c1 i2c;
     i2c.init();
     Cdc::Init();
-    static Csi1 csi;
-    csi.init();
+    static Cam cam;
+    cam.init();
 
     static Pipe2<&hdcmipp> isp;
     static Pipe3<&hdcmipp> previewIsp;
@@ -353,9 +326,8 @@ extern "C" int main(void)
 
     static Jpeg jpeg;
     const OutputResolution bootRes = Protocol::ResolveOutput(0, 0);
-    SetFrameSize(bootRes.width, bootRes.height);
 
-    if (!ApplyIspVideoMode(isp, ispConfig, bootRes, videoFormat))
+    if (!ConfigureVideoMode(cam, isp, ispConfig, bootRes, videoFormat))
         Error_Handler();
     if (!jpeg.Init(width, height, 82, videoFormat))
         Error_Handler();
@@ -372,7 +344,7 @@ extern "C" int main(void)
         Error_Handler();
     if (!previewIsp.enablePipe2(uint32_t(uintptr_t(Display::FrameBuffer()))))
         Error_Handler();
-    StartVideoCapture(csi, videoFormat);
+    cam.startCapture();
 
     uint32_t encodedFrames = 0;
 
@@ -402,17 +374,16 @@ extern "C" int main(void)
             OutputResolution res = Protocol::ResolveOutput(outputMode, sensorMode);
 
             // previewIsp.stopPreview();
-            csi.disableStream();
+            cam.stop();
             imx335.SetStream(false);
             imx335.SetMode(sensorMode, bitDepth);
-            csi.configBitDepth(bitDepth);
-            if (!ApplyIspVideoMode(isp, ispConfig, res, videoFormat))
+            cam.configBitDepth(bitDepth);
+            if (!ConfigureVideoMode(cam, isp, ispConfig, res, videoFormat))
                 Error_Handler();
-            SetFrameSize(res.width, res.height);
             if (!jpeg.Init(res.width, res.height, 82, videoFormat))
                 Error_Handler();
             imx335.SetStream(true);
-            StartVideoCapture(csi, videoFormat);
+            cam.startCapture();
         }
 
         if (!protocol.IsSending() && commands.TakeBlackLevelCalibration()) {
@@ -421,8 +392,8 @@ extern "C" int main(void)
             uint8_t g = 0;
             uint8_t b = 0;
 
-            csi.disableStream();
-            const bool started = StartVideoStream(csi, videoFormat);
+            cam.stop();
+            const bool started = cam.startStream();
             bool ok = false;
             if (started)
                 ok = BlcCalibration<Pipe2<&hdcmipp>>::calibrate(
@@ -432,8 +403,8 @@ extern "C" int main(void)
                 ispConfig.blackLevel.green = g;
                 ispConfig.blackLevel.blue = b;
             }
-            csi.disableStream();
-            StartVideoCapture(csi, videoFormat);
+            cam.stop();
+            cam.startCapture();
 
             protocol.StartBlackLevelFrame(ok, r, g, b);
         }
@@ -458,7 +429,7 @@ extern "C" int main(void)
                 uint8_t *u = v + rawImageCLen;
                 len = jpeg.Encode(y, u, v, jpgImage, jpgImageLen);
             }
-            StartVideoCapture(csi, videoFormat);
+            cam.startCapture();
             if (len) {
                 ++encodedFrames;
                 protocol.StartJpegFrame(jpgImage, len, uint16_t(width), uint16_t(height));
