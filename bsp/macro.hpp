@@ -59,3 +59,10 @@
         else                                                                                       \
             return (fallback);                                                                     \
     } while (0)
+
+#define CHECK(...)                                                                                 \
+    do {                                                                                           \
+        if (!(__VA_ARGS__)) {                                                                      \
+            Error_Handler();                                                                       \
+        }                                                                                          \
+    } while (0)

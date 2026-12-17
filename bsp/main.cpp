@@ -10,6 +10,7 @@
 #include "isp/stats/blc_calibration.hpp"
 #include "isp/stats/bpc_auto.hpp"
 #include "jpeg.hpp"
+#include "macro.hpp"
 #include "protocol.hpp"
 #include "psram.hpp"
 #include "ui.hpp"
@@ -73,21 +74,18 @@ extern "C" int main(void)
     static Jpeg jpeg;
     const OutputResolution bootRes = Protocol::ResolveOutput(0, 0);
 
-    if (!camera.init(bootRes, videoFormat))
-        Error_Handler();
-    if (!jpeg.Init(camera.width(), camera.height(), 82, videoFormat))
-        Error_Handler();
+    CHECK(camera.init(bootRes, videoFormat));
+    CHECK(jpeg.Init(camera.width(), camera.height(), 82, videoFormat));
 
     SystemIsolation_Config();
 
     Display::Init();
     Ui::Init();
 
-    const OutputResolution displayRes{bootRes.sensorWidth, bootRes.sensorHeight, Display::Width,
-                                      Display::Height, 0, 0};
-    if (!display.init(displayRes, VideoFormat::Rgb565,
-                      uint32_t(uintptr_t(Display::FrameBuffer()))))
-        Error_Handler();
+    const OutputResolution displayRes{
+        bootRes.sensorWidth, bootRes.sensorHeight, Display::Width, Display::Height, 0, 0};
+    CHECK(
+        display.init(displayRes, VideoFormat::Rgb565, uint32_t(uintptr_t(Display::FrameBuffer()))));
     camera.startCapture();
 
     uint32_t encodedFrames = 0;
@@ -119,10 +117,8 @@ extern "C" int main(void)
             camera.stop();
             camera.setMode(sensorMode, bitDepth);
             camera.configBitDepth(bitDepth);
-            if (!camera.configure(res, videoFormat))
-                Error_Handler();
-            if (!jpeg.Init(camera.width(), camera.height(), 82, videoFormat))
-                Error_Handler();
+            camera.configure(res, videoFormat);
+            jpeg.Init(camera.width(), camera.height(), 82, videoFormat);
             camera.startCapture();
         }
 
