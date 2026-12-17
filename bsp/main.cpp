@@ -339,8 +339,6 @@ extern "C" int main(void)
     ispConfig.wb.blue = 1780;
     ispConfig.bits = 10;
 
-    if (!isp.config(ispConfig) || !isp.enable())
-        Error_Handler();
     BpcAuto<Pipe2<&hdcmipp>>::set(isp, false);
 
     /* Инициализация камеры imx335 */
