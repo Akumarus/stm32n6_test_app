@@ -1,4 +1,5 @@
 #pragma once
+#include "isp_base.hpp"
 #include <cstdint>
 
 /* Протокол обмена с хостом по USB CDC.
@@ -38,35 +39,14 @@ struct __attribute__((packed)) FrameHeader
     uint32_t size;
     uint32_t id;
 
-    const uint8_t *Data() const
-    {
-        return reinterpret_cast<const uint8_t *>(this);
-    }
+    const uint8_t *Data() const { return reinterpret_cast<const uint8_t *>(this); }
 
-    uint8_t *Data()
-    {
-        return reinterpret_cast<uint8_t *>(this);
-    }
+    uint8_t *Data() { return reinterpret_cast<uint8_t *>(this); }
 
-    uint32_t DataSize() const
-    {
-        return sizeof(*this);
-    }
+    uint32_t DataSize() const { return sizeof(*this); }
 };
 
 static_assert(sizeof(FrameHeader) == 16, "FrameHeader must be 16 bytes");
-
-/* Размеры сенсора и выходного кадра плюс параметры вертикального кропа
-   для выбранного режима сенсора/выхода. */
-struct OutputResolution
-{
-    uint32_t sensorWidth;
-    uint32_t sensorHeight;
-    uint32_t width;
-    uint32_t height;
-    uint32_t cropHeight;
-    uint32_t cropStart;
-};
 
 class ProtocolHandler {
   public:
@@ -115,10 +95,7 @@ class Protocol {
     /* Продвигает отправку кадра. Вызывать в главном цикле, пока IsSending(). */
     FrameStatus PollFrame();
 
-    bool IsSending() const
-    {
-        return frameState_ != FrameState::Idle;
-    }
+    bool IsSending() const { return frameState_ != FrameState::Idle; }
 
     /* Переводит режимы сенсора/выхода в размеры и параметры кропа. */
     static OutputResolution ResolveOutput(uint8_t outputMode, uint8_t sensorMode);

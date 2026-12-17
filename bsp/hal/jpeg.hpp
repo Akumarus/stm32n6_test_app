@@ -1,5 +1,5 @@
 #pragma once
-#include "video_format.hpp"
+#include "isp_base.hpp"
 #include <cstdint>
 
 extern "C" {

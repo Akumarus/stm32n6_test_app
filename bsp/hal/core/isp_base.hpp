@@ -1,6 +1,24 @@
 #pragma once
 #include <cstdint>
 
+/* Формат, в котором DCMIPP pipe1 отдаёт кадр в VENC. */
+enum class VideoFormat : uint8_t {
+    Rgb565 = 0, /* DCMIPP отдаёт RGB565, RGB→YUV делает VENC */
+    Yuv420 = 1, /* DCMIPP отдаёт YUV420_3 (YV12), VENC кодирует как есть */
+};
+
+/* Размеры сенсора и выходного кадра плюс параметры вертикального кропа
+   для выбранного режима сенсора/выхода. */
+struct OutputResolution
+{
+    uint32_t sensorWidth;
+    uint32_t sensorHeight;
+    uint32_t width;
+    uint32_t height;
+    uint32_t cropHeight;
+    uint32_t cropStart;
+};
+
 struct IspTypes
 {
     enum class Inp : uint8_t { Rggb, Grbg, Gbrg, Bggr };

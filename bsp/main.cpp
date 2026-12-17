@@ -14,97 +14,12 @@
 #include "protocol.hpp"
 #include "psram.hpp"
 #include "ui.hpp"
-#include "video_format.hpp"
-
-/* Разрешение */
-static uint32_t width = 640;
-static uint32_t height = 480;
-
-/* Буфер кадра во внешней PSRAM.
-   RGB565: 2 байта/пиксель; YUV420: Y + две хрома-плоскости. */
-static uint8_t *rawImage = (uint8_t *)0x90000000;
-static uint32_t rawImageYLen = width * height;
-static uint32_t rawImageCLen = rawImageYLen / 4;
 
 /* Стартовый адрес и размер jpg */
 static uint8_t *jpgImage = (uint8_t *)0x91000000;
 static uint32_t jpgImageLen = 4u * 1024u * 1024u;
 
 static VideoFormat videoFormat = VideoFormat::Rgb565;
-
-static void SetFrameSize(uint32_t w, uint32_t h)
-{
-    width = w;
-    height = h;
-    rawImageYLen = w * h;
-    rawImageCLen = rawImageYLen / 4;
-}
-
-static uint32_t RawImageAddr()
-{
-    return uint32_t(uintptr_t(rawImage));
-}
-
-/* Заполняет часть Config, отвечающую за вход, crop, downsize и packer. */
-static void FillModeConfig(Pipe2<&hdcmipp>::Config &cfg, uint32_t inW, uint32_t inH,
-                           uint32_t outW, uint32_t outH, uint32_t cropStart, uint32_t cropSize,
-                           Pipe2<&hdcmipp>::Out fmt)
-{
-    cfg.wInp = uint16_t(inW);
-    cfg.hInp = uint16_t(inH);
-    cfg.wOut = outW;
-    cfg.hOut = outH;
-    cfg.fmt = fmt;
-
-    cfg.cs.hStart = 0;
-    cfg.cs.vStart = cropStart;
-    cfg.cs.hSize = inW;
-    cfg.cs.vSize = cropSize;
-
-    cfg.ds.hInp = inW;
-    cfg.ds.vInp = cropSize;
-    cfg.ds.hOut = outW;
-    cfg.ds.vOut = outH;
-}
-
-/* pipe1: конфигурация и включение всех слоёв Pipe2. */
-static bool ApplyIspVideoMode(Pipe2<&hdcmipp> &isp, Pipe2<&hdcmipp>::Config &cfg,
-                              const OutputResolution &res, VideoFormat format)
-{
-    FillModeConfig(cfg, res.sensorWidth, res.sensorHeight, res.width, res.height, res.cropStart,
-                   res.cropHeight,
-                   format == VideoFormat::Rgb565 ? Pipe2<&hdcmipp>::Out::Rgb565
-                                                 : Pipe2<&hdcmipp>::Out::Yuv420);
-
-    return isp.config(cfg) && isp.enable();
-}
-
-/* Настройка кадра: размер буфера, адрес/формат CSI и конфигурация Pipe2. */
-static bool ConfigureVideoMode(Cam &cam, Pipe2<&hdcmipp> &isp, Pipe2<&hdcmipp>::Config &cfg,
-                               const OutputResolution &res, VideoFormat format)
-{
-    SetFrameSize(res.width, res.height);
-    RETURN_IF_FALSE(cam.config(RawImageAddr(), width, height, format));
-    return ApplyIspVideoMode(isp, cfg, res, format);
-}
-
-/* pipe2: RGB565 для LCD, вертикальный кроп под соотношение сторон. */
-static bool ApplyPreviewMode(Pipe3<&hdcmipp> &previewIsp, uint32_t outW, uint32_t outH,
-                             uint32_t inW, uint32_t inH)
-{
-    if (outW == 0 || outH == 0 || inW == 0 || inH == 0)
-        return false;
-
-    uint32_t cropH = uint32_t((uint64_t(inW) * outH + outW / 2u) / outW);
-    cropH = (cropH + 1u) & ~1u;
-    if (cropH > inH)
-        cropH = inH;
-    const uint32_t cropStart = ((inH - cropH) / 2u) & ~1u;
-
-    Pipe2<&hdcmipp>::Config cfg = {};
-    FillModeConfig(cfg, inW, inH, outW, outH, cropStart, cropH, Pipe2<&hdcmipp>::Out::Rgb565);
-    return previewIsp.config(cfg) && previewIsp.enable();
-}
 
 /* VENC требует, чтобы входные и выходные буферы были в некэшируемой памяти:
    он пишет и читает их своим bus-master'ом в обход D-кэша CPU. */
@@ -169,20 +84,21 @@ extern "C" int main(void)
     static Jpeg jpeg;
     const OutputResolution bootRes = Protocol::ResolveOutput(0, 0);
 
-    if (!ConfigureVideoMode(cam, isp, ispConfig, bootRes, videoFormat))
+    if (!cam.configureVideoMode(bootRes, videoFormat, ispConfig) || !isp.config(ispConfig) ||
+        !isp.enable())
         Error_Handler();
-    if (!jpeg.Init(width, height, 82, videoFormat))
+    if (!jpeg.Init(cam.width(), cam.height(), 82, videoFormat))
         Error_Handler();
 
     SystemIsolation_Config();
 
-    if (!Display::Init())
-        Error_Handler();
-    if (!Ui::Init())
-        Error_Handler();
+    Display::Init();
+    Ui::Init();
 
-    if (!ApplyPreviewMode(previewIsp, Display::Width, Display::Height, bootRes.sensorWidth,
-                          bootRes.sensorHeight))
+    Pipe3<&hdcmipp>::Config previewConfig{};
+    if (!cam.configurePreviewMode(Display::Width, Display::Height, bootRes.sensorWidth,
+                                  bootRes.sensorHeight, previewConfig) ||
+        !previewIsp.config(previewConfig) || !previewIsp.enable())
         Error_Handler();
     if (!previewIsp.enablePipe2(uint32_t(uintptr_t(Display::FrameBuffer()))))
         Error_Handler();
@@ -219,9 +135,10 @@ extern "C" int main(void)
             cam.stop();
             cam.setMode(sensorMode, bitDepth);
             cam.configBitDepth(bitDepth);
-            if (!ConfigureVideoMode(cam, isp, ispConfig, res, videoFormat))
+            if (!cam.configureVideoMode(res, videoFormat, ispConfig) || !isp.config(ispConfig) ||
+                !isp.enable())
                 Error_Handler();
-            if (!jpeg.Init(res.width, res.height, 82, videoFormat))
+            if (!jpeg.Init(cam.width(), cam.height(), 82, videoFormat))
                 Error_Handler();
             cam.startCapture();
         }
@@ -261,18 +178,19 @@ extern "C" int main(void)
             uint32_t len = 0;
             if (videoFormat == VideoFormat::Rgb565) {
                 /* DCMIPP уже отдал RGB565, VENC сам делает RGB→YUV420. */
-                len = jpeg.EncodeRgb(rawImage, jpgImage, jpgImageLen);
+                len = jpeg.EncodeRgb(cam.frameBuffer(), jpgImage, jpgImageLen);
             } else {
                 /* DCMIPP YUV420_3 = YV12 (Y, V, U), а VENC ждёт Cb=U, Cr=V. */
-                uint8_t *y = rawImage;
-                uint8_t *v = y + rawImageYLen;
-                uint8_t *u = v + rawImageCLen;
+                uint8_t *y = cam.frameBuffer();
+                uint8_t *v = y + cam.rawImageYLen();
+                uint8_t *u = v + cam.rawImageCLen();
                 len = jpeg.Encode(y, u, v, jpgImage, jpgImageLen);
             }
             cam.startCapture();
             if (len) {
                 ++encodedFrames;
-                protocol.StartJpegFrame(jpgImage, len, uint16_t(width), uint16_t(height));
+                protocol.StartJpegFrame(jpgImage, len, uint16_t(cam.width()),
+                                        uint16_t(cam.height()));
             }
         }
 
