@@ -5,8 +5,6 @@
 #include "display.hpp"
 #include "gpio.h"
 #include "hpdma.h"
-#include "i2c.hpp"
-#include "imx335.hpp"
 #include "isp/pipe2.hpp"
 #include "isp/pipe3.hpp"
 #include "isp/stats/blc_calibration.hpp"
@@ -14,7 +12,6 @@
 #include "jpeg.hpp"
 #include "protocol.hpp"
 #include "psram.hpp"
-#include "sccb.hpp"
 #include "ui.hpp"
 #include "video_format.hpp"
 
@@ -141,19 +138,19 @@ static uint8_t outputMode = 0;
    пока идёт отправка кадра. */
 class CameraCommandHandler : public ProtocolHandler {
   public:
-    explicit CameraCommandHandler(Imx335 &cam, Pipe2<&hdcmipp> &isp,
+    explicit CameraCommandHandler(Cam &cam, Pipe2<&hdcmipp> &isp,
                                   Pipe2<&hdcmipp>::Config &ispConfig)
         : cam_(cam), isp_(isp), ispConfig_(ispConfig)
     {
     }
 
-    void OnExposure(uint32_t us) override { cam_.SetExposure(us); }
+    void OnExposure(uint32_t us) override { cam_.setExposure(us); }
 
-    void OnGain(uint32_t milliDb) override { cam_.SetGain(milliDb); }
+    void OnGain(uint32_t milliDb) override { cam_.setGain(milliDb); }
 
     void OnExposureGain(uint32_t us, uint32_t milliDb) override
     {
-        cam_.SetExposureGain(us, milliDb);
+        cam_.setExposureGain(us, milliDb);
     }
 
     void OnWhiteBalance(uint32_t rMilli, uint32_t gMilli, uint32_t bMilli) override
@@ -275,7 +272,7 @@ class CameraCommandHandler : public ProtocolHandler {
     }
 
   private:
-    Imx335 &cam_;
+    Cam &cam_;
     Pipe2<&hdcmipp> &isp_;
     Pipe2<&hdcmipp>::Config &ispConfig_;
     int pendingSensorMode_ = -1;
@@ -297,11 +294,9 @@ extern "C" int main(void)
 
     static Psram psram;
     psram.Init();
-    static I2c1 i2c;
-    i2c.init();
-    Cdc::Init();
     static Cam cam;
     cam.init();
+    Cdc::Init();
 
     static Pipe2<&hdcmipp> isp;
     static Pipe3<&hdcmipp> previewIsp;
@@ -314,14 +309,9 @@ extern "C" int main(void)
 
     BpcAuto<Pipe2<&hdcmipp>>::set(isp, false);
 
-    /* Инициализация камеры imx335 */
-    static Sccb<I2c1> sccb(i2c);
-    static Imx335 imx335(sccb);
-    imx335.Init();
-    imx335.SetExposure(30000);
-    imx335.SetStream(true);
+    cam.setExposure(30000);
 
-    static CameraCommandHandler commands(imx335, isp, ispConfig);
+    static CameraCommandHandler commands(cam, isp, ispConfig);
     static Protocol protocol;
 
     static Jpeg jpeg;
@@ -363,7 +353,7 @@ extern "C" int main(void)
         static uint32_t bprTick = HAL_GetTick();
         if (now - bprTick >= 500u) {
             bprTick = now;
-            BpcAuto<Pipe2<&hdcmipp>>::step(isp, imx335.GainMdb());
+            BpcAuto<Pipe2<&hdcmipp>>::step(isp, cam.gainMdb());
         }
 
         protocol.Poll(commands);
@@ -375,14 +365,12 @@ extern "C" int main(void)
 
             // previewIsp.stopPreview();
             cam.stop();
-            imx335.SetStream(false);
-            imx335.SetMode(sensorMode, bitDepth);
+            cam.setMode(sensorMode, bitDepth);
             cam.configBitDepth(bitDepth);
             if (!ConfigureVideoMode(cam, isp, ispConfig, res, videoFormat))
                 Error_Handler();
             if (!jpeg.Init(res.width, res.height, 82, videoFormat))
                 Error_Handler();
-            imx335.SetStream(true);
             cam.startCapture();
         }
 

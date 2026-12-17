@@ -1,9 +1,13 @@
 #include "cam.hpp"
 #include "../macro.hpp"
 
-/* DCMIPP YUV420_3 = YV12: в памяти сначала Y, затем V, затем U.
-   HAL называет эти адреса UAddress/VAddress, поэтому порядок сохраняем
-   как в рабочем YUV-варианте, а при кодировании меняем Cb/Cr местами. */
+bool Cam::init()
+{
+    RETURN_IF_FALSE(i2c.init());
+    RETURN_IF_FALSE(csi.init());
+    return sensor.Init();
+}
+
 bool Cam::config(uint32_t addr, uint32_t width, uint32_t height, VideoFormat format)
 {
     RETURN_IF_ZERO(addr);
@@ -23,15 +27,21 @@ bool Cam::config(uint32_t addr, uint32_t width, uint32_t height, VideoFormat for
 
 bool Cam::startCapture()
 {
-    return csi.enableCapture();
+    RETURN_IF_FALSE(sensor.SetStream(true));
+    RETURN_IF_FALSE(csi.enableCapture());
+    return true;
 }
 
 bool Cam::startStream()
 {
-    return csi.enableStream();
+    RETURN_IF_FALSE(sensor.SetStream(true));
+    RETURN_IF_FALSE(csi.enableStream());
+    return true;
 }
 
 bool Cam::stop()
 {
-    return csi.disableStream();
+    RETURN_IF_FALSE(csi.disableStream());
+    RETURN_IF_FALSE(sensor.SetStream(false));
+    return true;
 }
