@@ -89,13 +89,13 @@ void CameraCommandHandler::OnBadPixelEnable(bool on)
 void CameraCommandHandler::OnBadPixelStrength(uint32_t strength)
 {
     cam_.config().badPixel.strength = uint8_t(strength > 255u ? 255u : strength);
-    BpcAuto<Pipe2<&hdcmipp>>::set(cam_.isp(), false);
+    BpcAuto<Pipe1<&hdcmipp>>::set(cam_.isp(), false);
     cam_.isp().bpc().config(strength);
 }
 
 void CameraCommandHandler::OnBadPixelAuto(bool on)
 {
-    BpcAuto<Pipe2<&hdcmipp>>::set(cam_.isp(), on);
+    BpcAuto<Pipe1<&hdcmipp>>::set(cam_.isp(), on);
 }
 
 void CameraCommandHandler::OnBadPixelStatus()

@@ -51,6 +51,23 @@ class Csi : public CsiBase<Csi<Handle>> {
         return true;
     }
 
+    static bool enablePipe2(uint32_t addr)
+    {
+        RETURN_IF_TRUE((addr & 0xF) != 0);
+        RETURN_IF_FALSE(HAL_DCMIPP_PIPE_CSI_EnableShare(Handle, DCMIPP_PIPE2) == HAL_OK);
+        RETURN_IF_FALSE(HAL_DCMIPP_CSI_PIPE_Start(Handle, DCMIPP_PIPE2, DCMIPP_VIRTUAL_CHANNEL1,
+                                                  addr, DCMIPP_MODE_CONTINUOUS) == HAL_OK);
+        return true;
+    }
+
+    static bool disablePipe2()
+    {
+        RETURN_IF_FALSE(HAL_DCMIPP_CSI_PIPE_Stop(Handle, DCMIPP_PIPE2, DCMIPP_VIRTUAL_CHANNEL1) ==
+                        HAL_OK);
+        RETURN_IF_FALSE(HAL_DCMIPP_PIPE_CSI_DisableShare(Handle, DCMIPP_PIPE2) == HAL_OK);
+        return true;
+    }
+
     static void OnFrame() { frameReady = true; }
     static bool IsReady() { return frameReady; }
 

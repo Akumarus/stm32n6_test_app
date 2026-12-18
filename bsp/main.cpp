@@ -4,8 +4,8 @@
 #include "csi.hpp"
 #include "display.hpp"
 #include "gpio.h"
+#include "isp/pipe1.hpp"
 #include "isp/pipe2.hpp"
-#include "isp/pipe3.hpp"
 #include "isp/stats/blc_calibration.hpp"
 #include "isp/stats/bpc_auto.hpp"
 #include "jpeg.hpp"
@@ -79,10 +79,10 @@ extern "C" int main(void)
     psram.Init();
     Cdc::Init();
 
-    static Video<Pipe2<&hdcmipp>> cameraVideo;
+    static Video<Pipe1<&hdcmipp>> cameraVideo;
     static Cam camera(cameraVideo);
-    static Video<Pipe3<&hdcmipp>> display;
-    BpcAuto<Pipe2<&hdcmipp>>::set(camera.isp(), false);
+    static Video<Pipe2<&hdcmipp>> display;
+    BpcAuto<Pipe1<&hdcmipp>>::set(camera.isp(), false);
 
     static CameraCommandHandler commands(camera);
     static Protocol protocol;
@@ -100,6 +100,7 @@ extern "C" int main(void)
 
     const OutputResolution displayRes = PreviewResolution(bootRes);
     CHECK(display.init(displayRes, VideoFormat::Rgb565, uint32_t(uintptr_t(Display::FrameBuffer()))));
+    CHECK(Csi1::enablePipe2(display.rawImageAddr()));
     camera.startCapture();
 
     uint32_t encodedFrames = 0;
@@ -119,7 +120,7 @@ extern "C" int main(void)
         static uint32_t bprTick = HAL_GetTick();
         if (now - bprTick >= 500u) {
             bprTick = now;
-            BpcAuto<Pipe2<&hdcmipp>>::step(camera.isp(), camera.gainMdb());
+            BpcAuto<Pipe1<&hdcmipp>>::step(camera.isp(), camera.gainMdb());
         }
 
         protocol.Poll(commands);
@@ -146,7 +147,7 @@ extern "C" int main(void)
             const bool started = camera.startStream();
             bool ok = false;
             if (started)
-                ok = BlcCalibration<Pipe2<&hdcmipp>>::calibrate(camera.isp(), raw.sensorWidth,
+                ok = BlcCalibration<Pipe1<&hdcmipp>>::calibrate(camera.isp(), raw.sensorWidth,
                                                                 raw.sensorHeight, bitDepth, &r, &g, &b);
             if (ok)
                 camera.config().blackLevel = IspTypes::BlackLevel(r, g, b);
@@ -161,7 +162,7 @@ extern "C" int main(void)
             auto &pipe = camera.isp();
             (void)pipe.bpc().readCount(&bad);
             const uint8_t flags = uint8_t((pipe.bpc().isEnabled() ? 1u : 0u) |
-                                          (BpcAuto<Pipe2<&hdcmipp>>::isEnabled() ? 2u : 0u));
+                                          (BpcAuto<Pipe1<&hdcmipp>>::isEnabled() ? 2u : 0u));
             protocol.StartBadPixelFrame(flags, uint8_t(pipe.bpc().strength()), uint16_t(bad));
         }
 

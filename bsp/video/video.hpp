@@ -1,5 +1,6 @@
 #pragma once
 #include "../hal/core/isp_base.hpp"
+#include "../hal/stm32/csi.hpp"
 #include "../macro.hpp"
 #include <cstdint>
 
@@ -20,12 +21,12 @@ class Video {
 
         RETURN_IF_FALSE(pipe.config(config_));
         RETURN_IF_FALSE(pipe.enable());
-        if constexpr (requires(Isp &i, uint32_t addr) { i.enablePipe2(addr); })
-            RETURN_IF_FALSE(pipe.enablePipe2(bufferAddr));
+        RETURN_IF_FALSE(configAddress(format));
         return true;
     }
 
     Isp &isp() { return pipe; }
+    Csi1 &csi() { return csi_; }
     IspTypes::Config &config() { return config_; }
 
     uint32_t width() const { return frameWidth; }
@@ -44,7 +45,24 @@ class Video {
         cLen = yLen / 4;
     }
 
+    bool configAddress(VideoFormat format)
+    {
+        const uint32_t addr = rawImageAddr();
+        RETURN_IF_ZERO(addr);
+        RETURN_IF_ZERO(frameWidth);
+        RETURN_IF_ZERO(frameHeight);
+
+        if (format == VideoFormat::Rgb565)
+            return csi_.configAddress(addr);
+
+        const uint32_t vAddr = addr + yLen;
+        const uint32_t uAddr = vAddr + cLen;
+        const DCMIPP_FullPlanarDstAddressTypeDef planes = {addr, vAddr, uAddr};
+        return csi_.configAddress(&planes);
+    }
+
     Isp pipe;
+    Csi1 csi_;
     IspTypes::Config config_ = {};
     uint8_t *frameBuffer_ = reinterpret_cast<uint8_t *>(0x90000000u);
     uint32_t frameWidth = 640;
