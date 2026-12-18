@@ -25,7 +25,6 @@ class Cam {
     uint32_t rawImageYLen() const { return video_.rawImageYLen(); }
     uint32_t rawImageCLen() const { return video_.rawImageCLen(); }
 
-    bool configBitDepth(uint8_t bits) { return video_.csi().configBitDepth(bits); }
     bool setMode(uint8_t mode, uint8_t bits = 10) { return sensor.SetMode(mode, bits); }
     bool setExposure(uint32_t us) { return sensor.SetExposure(us); }
     bool setGain(uint32_t mDb) { return sensor.SetGain(mDb); }

@@ -131,7 +131,6 @@ extern "C" int main(void)
             OutputResolution res = Protocol::ResolveOutput(outputMode, sensorMode);
             camera.stop();
             camera.setMode(sensorMode, bitDepth);
-            camera.configBitDepth(bitDepth);
             camera.configure(res, videoFormat);
             jpeg.Init(camera.width(), camera.height(), 82, videoFormat);
             camera.startCapture();

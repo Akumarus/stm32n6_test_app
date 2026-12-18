@@ -11,19 +11,6 @@ class Csi : public CsiBase<Csi<Handle>> {
     static_assert(Handle != nullptr, "DCMIPP handle must not be null");
 
   public:
-    bool configBitDepth(uint8_t bits)
-    {
-        DCMIPP_CSI_PIPE_ConfTypeDef cfg = {};
-        cfg.DataTypeMode = DCMIPP_DTMODE_DTIDA;
-        cfg.DataTypeIDA = (bits == 12) ? DCMIPP_DT_RAW12 : DCMIPP_DT_RAW10;
-        cfg.DataTypeIDB = cfg.DataTypeIDA;
-
-        RETURN_IF_FALSE(HAL_DCMIPP_CSI_PIPE_SetConfig(Handle, DCMIPP_PIPE1, &cfg) == HAL_OK);
-
-        const uint32_t fmt = (bits == 12) ? DCMIPP_CSI_DT_BPP12 : DCMIPP_CSI_DT_BPP10;
-        return HAL_DCMIPP_CSI_SetVCConfig(Handle, 0, fmt) == HAL_OK;
-    }
-
     bool configAddress(uint32_t addr)
     {
         singleAddr = addr;
