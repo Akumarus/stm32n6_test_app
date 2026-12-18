@@ -10,7 +10,7 @@ Cam::Cam(Video<Pipe1<&hdcmipp>> &video) : video_(video), sccb(i2c), sensor(sccb)
 bool Cam::init(const OutputResolution &res, VideoFormat format, uint32_t bufferAddr)
 {
     RETURN_IF_FALSE(i2c.init());
-    RETURN_IF_FALSE(video_.csi().init());
+    RETURN_IF_FALSE(video_.initCsi());
     RETURN_IF_FALSE(sensor.Init());
     RETURN_IF_FALSE(sensor.SetExposure(30000));
 
@@ -27,20 +27,20 @@ bool Cam::configure(const OutputResolution &res, VideoFormat format)
 bool Cam::startCapture()
 {
     RETURN_IF_FALSE(sensor.SetStream(true));
-    RETURN_IF_FALSE(video_.csi().enableCapture());
+    RETURN_IF_FALSE(video_.startCapture());
     return true;
 }
 
 bool Cam::startStream()
 {
     RETURN_IF_FALSE(sensor.SetStream(true));
-    RETURN_IF_FALSE(video_.csi().enableStream());
+    RETURN_IF_FALSE(video_.startStream());
     return true;
 }
 
 bool Cam::stop()
 {
-    RETURN_IF_FALSE(video_.csi().disableStream());
+    RETURN_IF_FALSE(video_.stop());
     RETURN_IF_FALSE(sensor.SetStream(false));
     return true;
 }

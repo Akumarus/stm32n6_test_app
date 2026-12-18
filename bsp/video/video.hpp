@@ -7,6 +7,10 @@
 template <class Isp>
 class Video {
   public:
+    static constexpr uint32_t Pipe = Isp::pipeId;
+    static constexpr uint32_t Channel =
+        (Pipe == DCMIPP_PIPE2) ? DCMIPP_VIRTUAL_CHANNEL1 : DCMIPP_VIRTUAL_CHANNEL0;
+
     bool init(const OutputResolution &res, VideoFormat format, uint32_t bufferAddr = 0x90000000u)
     {
         frameBuffer_ = reinterpret_cast<uint8_t *>(bufferAddr);
@@ -25,8 +29,19 @@ class Video {
         return true;
     }
 
+    bool initCsi() { return csi_.init(); }
+    bool startCapture() { return start(DCMIPP_MODE_SNAPSHOT); }
+    bool startStream() { return start(DCMIPP_MODE_CONTINUOUS); }
+
+    bool stop()
+    {
+        RETURN_IF_FALSE(csi_.stop(Pipe, Channel));
+        if constexpr (Pipe == DCMIPP_PIPE2)
+            RETURN_IF_FALSE(csi_.disableShare());
+        return true;
+    }
+
     Isp &isp() { return pipe; }
-    Csi1 &csi() { return csi_; }
     IspTypes::Config &config() { return config_; }
 
     uint32_t width() const { return frameWidth; }
@@ -37,6 +52,18 @@ class Video {
     uint32_t rawImageCLen() const { return cLen; }
 
   private:
+    bool start(uint32_t mode)
+    {
+        csi_.clearReady();
+        if constexpr (Pipe == DCMIPP_PIPE2)
+            RETURN_IF_FALSE(csi_.enableShare());
+        if (fullPlanar_)
+            RETURN_IF_FALSE(csi_.start(Pipe, Channel, &fullAddr_, mode));
+        else
+            RETURN_IF_FALSE(csi_.start(Pipe, Channel, singleAddr_, mode));
+        return true;
+    }
+
     void setFrameSize(uint32_t w, uint32_t h)
     {
         frameWidth = w;
@@ -52,18 +79,22 @@ class Video {
         RETURN_IF_ZERO(frameWidth);
         RETURN_IF_ZERO(frameHeight);
 
-        if (format == VideoFormat::Rgb565)
-            return csi_.configAddress(addr);
-
-        const uint32_t vAddr = addr + yLen;
-        const uint32_t uAddr = vAddr + cLen;
-        const DCMIPP_FullPlanarDstAddressTypeDef planes = {addr, vAddr, uAddr};
-        return csi_.configAddress(&planes);
+        singleAddr_ = addr;
+        fullPlanar_ = format != VideoFormat::Rgb565;
+        if (fullPlanar_) {
+            const uint32_t vAddr = addr + yLen;
+            const uint32_t uAddr = vAddr + cLen;
+            fullAddr_ = {addr, vAddr, uAddr};
+        }
+        return true;
     }
 
     Isp pipe;
-    Csi1 csi_;
+    Csi<Isp::handle> csi_;
     IspTypes::Config config_ = {};
+    uint32_t singleAddr_ = 0;
+    DCMIPP_FullPlanarDstAddressTypeDef fullAddr_ = {};
+    bool fullPlanar_ = false;
     uint8_t *frameBuffer_ = reinterpret_cast<uint8_t *>(0x90000000u);
     uint32_t frameWidth = 640;
     uint32_t frameHeight = 480;

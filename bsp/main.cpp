@@ -100,7 +100,7 @@ extern "C" int main(void)
 
     const OutputResolution displayRes = PreviewResolution(bootRes);
     CHECK(display.init(displayRes, VideoFormat::Rgb565, uint32_t(uintptr_t(Display::FrameBuffer()))));
-    CHECK(Csi1::enablePipe2(display.rawImageAddr()));
+    CHECK(display.startStream());
     camera.startCapture();
 
     uint32_t encodedFrames = 0;
