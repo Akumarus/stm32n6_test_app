@@ -26,6 +26,8 @@ class Video {
         RETURN_IF_FALSE(pipe.config(config_));
         RETURN_IF_FALSE(pipe.enable());
         RETURN_IF_FALSE(configAddress(format));
+        if constexpr (Pipe == DCMIPP_PIPE2)
+            RETURN_IF_FALSE(csi_.enableShare());
         return true;
     }
 
@@ -55,8 +57,6 @@ class Video {
     bool start(uint32_t mode)
     {
         csi_.clearReady();
-        if constexpr (Pipe == DCMIPP_PIPE2)
-            RETURN_IF_FALSE(csi_.enableShare());
         if (fullPlanar_)
             RETURN_IF_FALSE(csi_.start(Pipe, Channel, &fullAddr_, mode));
         else
