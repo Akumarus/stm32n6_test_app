@@ -54,7 +54,8 @@ class Pipe1 final : public IspBase<Pipe1<Handle>> {
         RETURN_IF_FALSE(format().config(config_.wOut, config_.fmt));
         RETURN_IF_FALSE(crop().config(&config_.cs));
         RETURN_IF_FALSE(downsize().config(&config_.ds));
-        RETURN_IF_FALSE(rgb2yuv().config());
+        if (config_.fmt == IspTypes::Out::Yuv420)
+            RETURN_IF_FALSE(rgb2yuv().config());
         return true;
     }
 
@@ -68,7 +69,10 @@ class Pipe1 final : public IspBase<Pipe1<Handle>> {
         RETURN_IF_FALSE(bpc().enable());
         RETURN_IF_FALSE(crop().enable());
         RETURN_IF_FALSE(downsize().enable());
-        RETURN_IF_FALSE(rgb2yuv().enable());
+        if (config_.fmt == IspTypes::Out::Yuv420)
+            RETURN_IF_FALSE(rgb2yuv().enable());
+        else
+            RETURN_IF_FALSE(rgb2yuv().disable());
         return true;
     }
 
