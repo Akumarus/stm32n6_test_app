@@ -1,0 +1,42 @@
+#pragma once
+#include "hal/jpeg.hpp"
+#include "isp/pipe1.hpp"
+#include "isp/pipe2.hpp"
+#include "usb/camera_command_handler.hpp"
+#include "usb/protocol.hpp"
+#include "video/cam.hpp"
+#include "video/video.hpp"
+#include <cstdint>
+
+class App {
+  public:
+    App() = default;
+    ~App() = default;
+
+    void Init();
+    void Run();
+
+  private:
+    static constexpr uintptr_t JpgImageAddr = 0x91000000u;
+    static constexpr uint32_t JpgImageLen = 4u * 1024u * 1024u;
+
+    Video<Pipe1<&hdcmipp>> cameraVideo;
+    Video<Pipe2<&hdcmipp>> display;
+    Cam camera{cameraVideo};
+    CameraCommandHandler commands{camera};
+    Protocol protocol;
+    Jpeg jpeg;
+
+    uint8_t sensorMode = 0;
+    uint8_t bitDepth = 10;
+    uint8_t outputMode = 0;
+    VideoFormat videoFormat = VideoFormat::Rgb565;
+    uint32_t encodedFrames = 0;
+    uint32_t fpsTick = 0;
+    uint32_t bprTick = 0;
+
+    void HandleConfiguration();
+    void HandleBlackLevelCalibration();
+    void HandleBadPixelStatus();
+    void HandleVideoFrame();
+};
