@@ -1,7 +1,11 @@
 #pragma once
+/* cdc.hpp тянет newlib-овый size_t, а jpegencapi.h (basetype.h) объявляет
+   свой; поэтому cdc.hpp должен идти до hal/jpeg.hpp. */
+#include "cdc.hpp"
 #include "hal/jpeg.hpp"
 #include "isp/pipe1.hpp"
 #include "isp/pipe2.hpp"
+#include "timer.hpp"
 #include "usb/camera_command_handler.hpp"
 #include "usb/protocol.hpp"
 #include "video/cam.hpp"
@@ -32,8 +36,8 @@ class App {
     uint8_t outputMode = 0;
     VideoFormat videoFormat = VideoFormat::Rgb565;
     uint32_t encodedFrames = 0;
-    uint32_t fpsTick = 0;
-    uint32_t bprTick = 0;
+    PeriodTimer fps{1000u};
+    PeriodTimer bpr{500u};
 
     void HandleConfiguration();
     void HandleBlackLevelCalibration();

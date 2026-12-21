@@ -1,7 +1,4 @@
-/* cdc.hpp тянет newlib-овые заголовки, которые конфликтуют с size_t из
-   jpegencapi.h (basetype.h), поэтому он должен идти до app.hpp. */
 #include "app.hpp"
-#include "cdc.hpp"
 #include "csi.hpp"
 #include "display.hpp"
 #include "gpio.h"
@@ -84,8 +81,8 @@ void App::Init()
     camera.startCapture();
 
     const uint32_t now = HAL_GetTick();
-    fpsTick = now;
-    bprTick = now;
+    fps.Reset(now);
+    bpr.Reset(now);
 }
 
 void App::Run()
@@ -93,17 +90,13 @@ void App::Run()
     ux_system_tasks_run();
 
     const uint32_t now = HAL_GetTick();
-    if (now - fpsTick >= 1000u) {
-        fpsTick = now;
-        const uint32_t encodedFps = encodedFrames;
+    if (fps.Take(now)) {
+        Ui::Update(Csi1::TakePipe2Frames(), Csi1::TakePipe1Frames(), encodedFrames);
         encodedFrames = 0;
-        Ui::Update(Csi1::TakePipe2Frames(), Csi1::TakePipe1Frames(), encodedFps);
     }
 
-    if (now - bprTick >= 500u) {
-        bprTick = now;
+    if (bpr.Take(now))
         BpcAuto<Pipe1<&hdcmipp>>::step(camera.isp(), camera.gainMdb());
-    }
 
     protocol.Poll(commands);
 
