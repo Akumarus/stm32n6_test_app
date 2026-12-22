@@ -1,13 +1,13 @@
 #pragma once
 #include "../../macro.hpp"
-#include "stm32n657xx.h"
-#include "stm32n6xx_hal.h"
+#include "stm32n657.hpp"
 #include <cstdint>
 
 /* Прямая настройка LTDC без BSP. Слой 0 — видео, слой 1 — OSD. */
 class PLtdc {
   public:
-    struct Layer {
+    struct Layer
+    {
         uint32_t index;
         uint32_t x;
         uint32_t y;
@@ -94,60 +94,53 @@ class PLtdc {
         __HAL_RCC_GPIOH_CLK_ENABLE();
         __HAL_RCC_GPIOQ_CLK_ENABLE();
 
-        GPIO_InitTypeDef config = {0};
-        config.Mode = GPIO_MODE_AF_PP;
-        config.Pull = GPIO_NOPULL;
-        config.Speed = GPIO_SPEED_FREQ_HIGH;
+        /* GPIOA: G3, G2, B7, B1, B6, R5 */
+        GpioA00::Init(GpioMode::AlternatePushPull, GpioPull::None, GpioSpeed::High, GPIO_AF14_LCD);
+        GpioA01::Init(GpioMode::AlternatePushPull, GpioPull::None, GpioSpeed::High, GPIO_AF14_LCD);
+        GpioA02::Init(GpioMode::AlternatePushPull, GpioPull::None, GpioSpeed::High, GPIO_AF14_LCD);
+        GpioA07::Init(GpioMode::AlternatePushPull, GpioPull::None, GpioSpeed::High, GPIO_AF14_LCD);
+        GpioA08::Init(GpioMode::AlternatePushPull, GpioPull::None, GpioSpeed::High, GPIO_AF14_LCD);
+        GpioA15::Init(GpioMode::AlternatePushPull, GpioPull::None, GpioSpeed::High, GPIO_AF14_LCD);
 
-        /* G3, G2, B7, B1, B6, R5 */
-        config.Pin = GPIO_PIN_0 | GPIO_PIN_1 | GPIO_PIN_2 | GPIO_PIN_7 | GPIO_PIN_8 | GPIO_PIN_15;
-        config.Alternate = GPIO_AF14_LCD;
-        HAL_GPIO_Init(GPIOA, &config);
+        /* GPIOB: B2, R3, G6, G5, LCD_CLK, LCD_HSYNC, G4 */
+        GpioB02::Init(GpioMode::AlternatePushPull, GpioPull::None, GpioSpeed::High, GPIO_AF14_LCD);
+        GpioB04::Init(GpioMode::AlternatePushPull, GpioPull::None, GpioSpeed::High, GPIO_AF14_LCD);
+        GpioB11::Init(GpioMode::AlternatePushPull, GpioPull::None, GpioSpeed::High, GPIO_AF14_LCD);
+        GpioB12::Init(GpioMode::AlternatePushPull, GpioPull::None, GpioSpeed::High, GPIO_AF14_LCD);
+        GpioB13::Init(GpioMode::AlternatePushPull, GpioPull::None, GpioSpeed::High, GPIO_AF14_LCD);
+        GpioB14::Init(GpioMode::AlternatePushPull, GpioPull::None, GpioSpeed::High, GPIO_AF14_LCD);
+        GpioB15::Init(GpioMode::AlternatePushPull, GpioPull::None, GpioSpeed::High, GPIO_AF14_LCD);
 
-        /* LCD_CLK, LCD_HSYNC B2, R3, G6, G5, G4 */
-        config.Pin = GPIO_PIN_13 | GPIO_PIN_14 | GPIO_PIN_2 | GPIO_PIN_4 | GPIO_PIN_11 |
-                     GPIO_PIN_12 | GPIO_PIN_15;
-        config.Alternate = GPIO_AF14_LCD;
-        HAL_GPIO_Init(GPIOB, &config);
+        /* GPIOD: R7, R1, R2 */
+        GpioD08::Init(GpioMode::AlternatePushPull, GpioPull::None, GpioSpeed::High, GPIO_AF14_LCD);
+        GpioD09::Init(GpioMode::AlternatePushPull, GpioPull::None, GpioSpeed::High, GPIO_AF14_LCD);
+        GpioD15::Init(GpioMode::AlternatePushPull, GpioPull::None, GpioSpeed::High, GPIO_AF14_LCD);
 
-        /* R7, R1, R2 */
-        config.Pin = GPIO_PIN_8 | GPIO_PIN_9 | GPIO_PIN_15;
-        config.Alternate = GPIO_AF14_LCD;
-        HAL_GPIO_Init(GPIOD, &config);
+        /* GPIOE: LCD_VSYNC */
+        GpioE11::Init(GpioMode::AlternatePushPull, GpioPull::None, GpioSpeed::High, GPIO_AF14_LCD);
 
-        /* LCD_VSYNC */
-        config.Pin = GPIO_PIN_11;
-        config.Alternate = GPIO_AF14_LCD;
-        HAL_GPIO_Init(GPIOE, &config);
+        /* GPIOG: R0, G1, B3, G7, R6, G0 */
+        GpioG00::Init(GpioMode::AlternatePushPull, GpioPull::None, GpioSpeed::High, GPIO_AF14_LCD);
+        GpioG01::Init(GpioMode::AlternatePushPull, GpioPull::None, GpioSpeed::High, GPIO_AF14_LCD);
+        GpioG06::Init(GpioMode::AlternatePushPull, GpioPull::None, GpioSpeed::High, GPIO_AF14_LCD);
+        GpioG08::Init(GpioMode::AlternatePushPull, GpioPull::None, GpioSpeed::High, GPIO_AF14_LCD);
+        GpioG11::Init(GpioMode::AlternatePushPull, GpioPull::None, GpioSpeed::High, GPIO_AF14_LCD);
+        GpioG12::Init(GpioMode::AlternatePushPull, GpioPull::None, GpioSpeed::High, GPIO_AF14_LCD);
 
-        /* R0, G1, B3, G7, R6, G0 */
-        config.Pin = GPIO_PIN_0 | GPIO_PIN_1 | GPIO_PIN_6 | GPIO_PIN_8 | GPIO_PIN_11 | GPIO_PIN_12;
-        config.Alternate = GPIO_AF14_LCD;
-        HAL_GPIO_Init(GPIOG, &config);
+        /* GPIOH: B4, R4, B5 */
+        GpioH03::Init(GpioMode::AlternatePushPull, GpioPull::None, GpioSpeed::High, GPIO_AF14_LCD);
+        GpioH04::Init(GpioMode::AlternatePushPull, GpioPull::None, GpioSpeed::High, GPIO_AF14_LCD);
+        GpioH06::Init(GpioMode::AlternatePushPull, GpioPull::None, GpioSpeed::High, GPIO_AF14_LCD);
 
-        /* B4, R4, B5 */
-        config.Pin = GPIO_PIN_3 | GPIO_PIN_4 | GPIO_PIN_6;
-        config.Alternate = GPIO_AF14_LCD;
-        HAL_GPIO_Init(GPIOH, &config);
+        /* Управляющие линии: PE1 — сброс, PG13 — DE, PQ3 — питание, PQ6 — подсветка. */
+        GpioE01::Init(GpioMode::OutputPushPull, GpioPull::None, GpioSpeed::High);
+        GpioG13::Init(GpioMode::OutputPushPull, GpioPull::None, GpioSpeed::High);
+        GpioQ03::Init(GpioMode::OutputPushPull, GpioPull::None, GpioSpeed::High);
+        GpioQ06::Init(GpioMode::OutputPushPull, GpioPull::None, GpioSpeed::High);
 
-        /* NRST */
-        config.Pin = GPIO_PIN_1;
-        config.Mode = GPIO_MODE_OUTPUT_PP;
-        HAL_GPIO_Init(GPIOE, &config);
-
-        /* LCD_ONOFF, LCD_BL_CTRL */
-        config.Pin = GPIO_PIN_3 | GPIO_PIN_6;
-        config.Mode = GPIO_MODE_OUTPUT_PP;
-        HAL_GPIO_Init(GPIOQ, &config);
-
-        /* LCD_DE */
-        config.Pin = GPIO_PIN_13;
-        config.Mode = GPIO_MODE_OUTPUT_PP;
-        HAL_GPIO_Init(GPIOG, &config);
-
-        HAL_GPIO_WritePin(GPIOQ, GPIO_PIN_3, GPIO_PIN_SET);  /* LCD On */
-        HAL_GPIO_WritePin(GPIOG, GPIO_PIN_13, GPIO_PIN_SET); /* Display Enable */
-        HAL_GPIO_WritePin(GPIOQ, GPIO_PIN_6, GPIO_PIN_SET);  /* 100% Brightness */
+        GpioQ03::Write(GpioLvl::High);
+        GpioG13::Write(GpioLvl::High);
+        GpioQ06::Write(GpioLvl::High);
 
         return true;
     }
@@ -215,7 +208,7 @@ class PLtdc {
     static bool Enable(void)
     {
         __HAL_LTDC_ENABLE(&ltdc);
-        HAL_GPIO_WritePin(GPIOG, GPIO_PIN_13, GPIO_PIN_SET);
+        GpioG13::Write(GpioLvl::High);
         return true;
     }
 };

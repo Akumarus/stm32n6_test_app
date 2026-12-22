@@ -24,6 +24,11 @@ enum class GpioSpeed : uint8_t {
     VeryHigh,
 };
 
+enum class GpioLvl : uint8_t {
+    Low,
+    High,
+};
+
 template <class Derived>
 class GpioBase {
   public:
@@ -31,11 +36,11 @@ class GpioBase {
     ~GpioBase() = delete;
 
     static void Init(GpioMode mode = GpioMode::OutputPushPull, GpioPull pull = GpioPull::None,
-                     GpioSpeed speed = GpioSpeed::Low)
+                     GpioSpeed speed = GpioSpeed::Low, uint8_t alternate = 0)
     {
-        Derived::Init(mode, pull, speed);
+        Derived::Init(mode, pull, speed, alternate);
     }
     static bool Read() { return Derived::readImpl(); }
     static void Toggle() { Derived::toggleImpl(); }
-    static void Write(bool state) { Derived::writeImpl(state); }
+    static void Write(GpioLvl level) { Derived::writeImpl(level); }
 };
