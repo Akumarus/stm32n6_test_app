@@ -66,19 +66,19 @@ void App::Init()
 
     const OutputResolution bootRes = Protocol::ResolveOutput(0, 0);
 
-    CHECK(camera.init(bootRes, videoFormat));
-    CHECK(jpeg.Init(camera.width(), camera.height(), 82, videoFormat));
-
     SystemIsolation_Config();
 
     Display::Init();
     Ui::Init();
 
-    const OutputResolution displayRes = PreviewResolution(bootRes);
-    CHECK(
-        display.init(displayRes, VideoFormat::Rgb565, uint32_t(uintptr_t(Display::FrameBuffer()))));
-    CHECK(display.startStream());
+    camera.init(bootRes, videoFormat);
     camera.startCapture();
+
+    const OutputResolution displayRes = PreviewResolution(bootRes);
+    display.init(displayRes, VideoFormat::Rgb565, uint32_t(uintptr_t(Display::FrameBuffer())));
+    display.startStream();
+
+    jpeg.Init(camera.width(), camera.height(), 82, videoFormat);
 
     const uint32_t now = HAL_GetTick();
     fps.Reset(now);
