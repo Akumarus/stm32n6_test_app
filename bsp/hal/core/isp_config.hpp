@@ -77,7 +77,7 @@ struct IspTypes
 
     struct BadPixel
     {
-        uint8_t strength = 0;
+        uint8_t strength = 3;
         bool enabled = true;
 
         constexpr BadPixel() = default;

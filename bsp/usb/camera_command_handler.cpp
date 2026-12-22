@@ -80,10 +80,12 @@ void CameraCommandHandler::OnGammaEnable(bool on)
 void CameraCommandHandler::OnBadPixelEnable(bool on)
 {
     cam_.config().badPixel.enabled = on;
-    if (on)
+    if (on) {
+        cam_.isp().bpc().config(cam_.config().badPixel.strength);
         cam_.isp().bpc().enable();
-    else
+    } else {
         cam_.isp().bpc().disable();
+    }
 }
 
 void CameraCommandHandler::OnBadPixelStrength(uint32_t strength)

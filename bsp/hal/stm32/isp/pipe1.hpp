@@ -66,7 +66,10 @@ class Pipe1 final : public IspBase<Pipe1<Handle>> {
         RETURN_IF_FALSE(blc().enable());
         RETURN_IF_FALSE(contrast().enable());
         RETURN_IF_FALSE(gamma().enable());
-        RETURN_IF_FALSE(bpc().enable());
+        if (config_.badPixel.enabled)
+            RETURN_IF_FALSE(bpc().enable());
+        else
+            RETURN_IF_FALSE(bpc().disable());
         RETURN_IF_FALSE(crop().enable());
         RETURN_IF_FALSE(downsize().enable());
         if (config_.fmt == IspTypes::Out::Yuv420)

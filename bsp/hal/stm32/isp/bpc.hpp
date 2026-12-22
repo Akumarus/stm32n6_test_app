@@ -35,13 +35,22 @@ class Bpc {
     static bool readCount(uint32_t *count)
     {
         RETURN_IF_NULL(count);
-        RETURN_IF_FALSE(HAL_DCMIPP_PIPE_GetISPRemovedBadPixelCounter(Handle, Pipe, count) ==
-                        HAL_OK);
+        if (HAL_DCMIPP_PIPE_GetISPRemovedBadPixelCounter(Handle, Pipe, count) == HAL_OK)
+            return true;
+        /* Читаем регистр напрямую, если HAL отказал из-за состояния драйвера. */
+        *count = READ_REG(Handle->Instance->P1BPRSR) & DCMIPP_P1BPRSR_BADCNT;
         return true;
     }
 
-    static bool isEnabled() { return isEnable; }
-    static uint32_t strength() { return currentStrength; }
+    static bool isEnabled()
+    {
+        return HAL_DCMIPP_PIPE_IsEnabledISPBadPixelRemoval(Handle, Pipe) != 0u;
+    }
+
+    static uint32_t strength()
+    {
+        return HAL_DCMIPP_PIPE_GetISPBadPixelRemovalConfig(Handle, Pipe);
+    }
 
   private:
     static inline bool isEnable = false;

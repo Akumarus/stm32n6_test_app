@@ -13,12 +13,15 @@ class PLtdc {
         uint32_t y;
         uint32_t width;
         uint32_t height;
+        uint32_t format;
         void *buffer;
     };
 
-    static bool Init(uint32_t format, uint32_t maxWidth, uint32_t maxHeight)
+    static bool Init(uint32_t backgroundFormat, uint32_t foregroundFormat, uint32_t maxWidth,
+                     uint32_t maxHeight)
     {
-        format_ = format;
+        (void)backgroundFormat;
+        (void)foregroundFormat;
 
         RETURN_IF_FALSE(InitDma2D());
         RETURN_IF_FALSE(InitGpio());
@@ -67,7 +70,6 @@ class PLtdc {
     static constexpr uint32_t Vfp = 4;
 
     static inline LTDC_HandleTypeDef ltdc = {0};
-    static inline uint32_t format_ = 0;
 
     static bool InitDma2D(void)
     {
@@ -138,6 +140,7 @@ class PLtdc {
         GpioQ03::Init(GpioMode::OutputPushPull, GpioPull::None, GpioSpeed::High);
         GpioQ06::Init(GpioMode::OutputPushPull, GpioPull::None, GpioSpeed::High);
 
+        GpioE01::Write(GpioLvl::High);
         GpioQ03::Write(GpioLvl::High);
         GpioG13::Write(GpioLvl::High);
         GpioQ06::Write(GpioLvl::High);
@@ -188,8 +191,8 @@ class PLtdc {
         cfg.WindowX1 = layer.x + layer.width;
         cfg.WindowY0 = layer.y;
         cfg.WindowY1 = layer.y + layer.height;
-        cfg.PixelFormat = format_;
-        cfg.Alpha = LTDC_LxCACR_CONSTA;
+        cfg.PixelFormat = layer.format;
+        cfg.Alpha = 0xFF;
         cfg.Alpha0 = 0;
         cfg.BlendingFactor1 = LTDC_BLENDING_FACTOR1_PAxCA;
         cfg.BlendingFactor2 = LTDC_BLENDING_FACTOR2_PAxCA;

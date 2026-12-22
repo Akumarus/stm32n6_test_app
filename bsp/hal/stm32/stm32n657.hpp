@@ -22,9 +22,11 @@ using GpioB15 = Gpio<GPIOB_BASE, GPIO_PIN_15>; /* LCD G4 */
 
 using GpioC01 = Gpio<GPIOC_BASE, GPIO_PIN_1>; /* I2C1_SDA (SCCB сенсора) */
 
+using GpioD04 = Gpio<GPIOD_BASE, GPIO_PIN_4>;   /* I2C2_SDA (GT911) */
 using GpioD08 = Gpio<GPIOD_BASE, GPIO_PIN_8>;   /* LCD R7 */
 using GpioD09 = Gpio<GPIOD_BASE, GPIO_PIN_9>;   /* LCD R1 */
-using GpioD15 = Gpio<GPIOD_BASE, GPIO_PIN_15>; /* LCD R2 */
+using GpioD14 = Gpio<GPIOD_BASE, GPIO_PIN_14>;  /* I2C2_SCL (GT911) */
+using GpioD15 = Gpio<GPIOD_BASE, GPIO_PIN_15>;  /* LCD R2 */
 
 using GpioE01 = Gpio<GPIOE_BASE, GPIO_PIN_1>;   /* LCD NRST */
 using GpioE11 = Gpio<GPIOE_BASE, GPIO_PIN_11>; /* LCD_VSYNC */
@@ -43,4 +45,5 @@ using GpioH06 = Gpio<GPIOH_BASE, GPIO_PIN_6>; /* LCD B5 */
 using GpioH09 = Gpio<GPIOH_BASE, GPIO_PIN_9>; /* I2C1_SCL (SCCB сенсора) */
 
 using GpioQ03 = Gpio<GPIOQ_BASE, GPIO_PIN_3>; /* LCD_ONOFF */
+using GpioQ04 = Gpio<GPIOQ_BASE, GPIO_PIN_4>; /* GT911 INT */
 using GpioQ06 = Gpio<GPIOQ_BASE, GPIO_PIN_6>; /* LCD_BL_CTRL */
