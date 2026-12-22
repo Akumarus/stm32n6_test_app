@@ -1,5 +1,5 @@
 #pragma once
-#include "cmsis_compiler.h"
+#include "stm32n6xx_hal.h"
 #include <cstdint>
 
 class Critical {

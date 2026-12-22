@@ -1,4 +1,5 @@
 #pragma once
+#include "../ctitical.hpp"
 #include "../macro.hpp"
 #include "dcmipp.h"
 #include "stm32n6xx_hal_dcmipp.h"
@@ -61,11 +62,9 @@ class Csi {
   private:
     static uint32_t Take(volatile uint32_t &counter)
     {
-        const uint32_t primask = __get_PRIMASK();
-        __disable_irq();
-        const uint32_t value = counter;
+        Critical critical;
+        uint32_t value = counter;
         counter = 0;
-        __set_PRIMASK(primask);
         return value;
     }
 
