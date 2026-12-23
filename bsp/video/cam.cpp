@@ -1,8 +1,7 @@
 #include "cam.hpp"
 #include "../hal/stm32/stm32n657.hpp"
 
-Cam::Cam(Video<Pipe1<&hdcmipp>> &video)
-    : video_(video), sccb(i2c), imx335_(sccb), imx662_(sccb)
+Cam::Cam(Video<Pipe1<&hdcmipp>> &video) : video_(video), sccb(i2c), imx335_(sccb), imx662_(sccb)
 {
     video_.config().inp = IspTypes::Inp::Rggb;
     video_.config().bits = 10;
@@ -14,8 +13,6 @@ bool Cam::probe()
     if (probed_)
         return true;
 
-    /* PC8 (NRST_CAM на CN14.17) через обратный шлейф идёт на J1.6 PON
-       модуля камеры. Включаем PON и ждём стабилизации питания сенсора. */
     GpioC08::Init(GpioMode::OutputPushPull, GpioPull::None, GpioSpeed::Low);
     GpioC08::Write(GpioLvl::High);
     HAL_Delay(200);

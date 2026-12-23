@@ -1,4 +1,5 @@
 #pragma once
+#include "../macro.hpp"
 #include "imx662_reg.hpp"
 #include "sccb.hpp"
 
@@ -6,20 +7,16 @@ class Imx662 {
   public:
     explicit Imx662(ISccb &sccb) : sccb(sccb) {}
 
-    /* Проверяет наличие IMX662 по регистру BLKLEVEL (у сенсора нет chip ID).
-       Перебирает все 4 возможных адреса SLAMODE1/0; найденный адрес
-       возвращает в addr (в формате HAL: 7-битный адрес << 1). */
     static bool Probe(ISccb &sccb, uint16_t &addr);
-
     void SetAddress(uint16_t addr) { addr_ = addr; }
 
     bool Init();
     uint32_t ReadId();
     bool SetStream(bool on);
-    bool SetMode(uint8_t mode, uint8_t bits = 10); // mode: 0=1920x1080, 1=960x540 binning; bits: 10/12
+    bool SetMode(uint8_t mode, uint8_t bits = 10);
     bool SetExposure(uint32_t us);
     bool SetGain(uint32_t mDb);
-    bool SetExposureGain(uint32_t us, uint32_t mDb); // одним HOLD-окном
+    bool SetExposureGain(uint32_t us, uint32_t mDb);
 
     uint32_t GainMdb() const { return lastGainMdb; }
 
@@ -45,7 +42,8 @@ class Imx662 {
     static constexpr uint32_t LinesPerMsNum = 3;
     static constexpr uint32_t LinesPerMsDen = 80; // 3/80 строки на мкс
     static constexpr uint32_t ShrMin = 4;         // SHR0 >= 4 (RM)
-    static constexpr uint32_t GainMaxMdb = 72000; // 0..72 дБ, код 0..240, шаг 0.3 дБ
+    static constexpr uint32_t GainMaxMdb = 72000; // 0..72 дБ, шаг 0.3 дБ
+    static constexpr uint16_t GainMaxCode = 240;  // код усиления 0..240
 
     uint32_t lastExposureUs = 30000;
     uint32_t lastGainMdb = 0;
