@@ -20,6 +20,7 @@ class Imx662 : public Sensor {
     bool SetExposureGain(uint32_t us, uint32_t mDb) override;
 
     uint32_t GainMdb() const override { return lastGainMdb; }
+    const char *Name() const override { return "IMX662"; }
     IspTypes::Inp BayerPattern() const override { return IspTypes::Inp::Rggb; }
     uint32_t LinkBitrateMbps() const override;
     SensorModeGeometry ModeGeometry(uint8_t sensorMode) const override;

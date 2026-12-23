@@ -21,6 +21,7 @@ class Imx335 : public Sensor {
     bool EnableTestPattern(uint8_t mode);
 
     uint32_t GainMdb() const override { return lastGainMdb; }
+    const char *Name() const override { return "IMX335"; }
     IspTypes::Inp BayerPattern() const override { return IspTypes::Inp::Rggb; }
     uint32_t LinkBitrateMbps() const override;
     SensorModeGeometry ModeGeometry(uint8_t sensorMode) const override;

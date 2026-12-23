@@ -19,6 +19,7 @@ class Cam {
     bool configure(const OutputResolution &res, VideoFormat format);
 
     OutputResolution resolveOutput(uint8_t outputMode, uint8_t sensorMode) const;
+    const char *sensorName() const { return sensor_ != nullptr ? sensor_->Name() : "NO CAMERA"; }
 
     IspTypes::Config &config() { return video_.config(); }
     Pipe1<&hdcmipp> &isp() { return video_.isp(); }

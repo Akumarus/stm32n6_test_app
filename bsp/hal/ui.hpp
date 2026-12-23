@@ -59,5 +59,6 @@ class Ui {
     static void SetAutoWhiteBalance(uint32_t rMilli, uint32_t bMilli);
     static void SetBlcResult(bool ok, uint8_t r, uint8_t g, uint8_t b);
     static void SetBadPixelStatus(uint8_t flags, uint8_t strength, uint16_t badcnt);
+    static void SetSensorName(const char *name);
     static void NotifyConfigChanged();
 };

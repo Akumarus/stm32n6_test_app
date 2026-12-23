@@ -9,6 +9,14 @@
 namespace {
 
 constexpr uint32_t MenuWidth = 360;
+constexpr int32_t MenuTabWidth = 40;
+constexpr int32_t MenuTabHeight = 104;
+constexpr int32_t MenuTabHitPadding = 8;
+constexpr int32_t MenuAnimIntervalMs = 22;
+constexpr int32_t MenuAnimStepPx = 20;
+constexpr uint32_t OverlayClearWidth = MenuWidth + 120; /* меню + язычок */
+constexpr uint32_t StatusClearWidth = 260;              /* статус справа сверху */
+constexpr uint32_t StatusClearHeight = 32;
 
 constexpr uint32_t ColorPanel = 0xFF1E1E1E;
 constexpr uint32_t ColorRow = 0xFF242424;
@@ -172,6 +180,11 @@ bool fpsInitialized_ = false;
 
 int32_t scrollY_ = 0;
 int32_t totalHeight_ = 0;
+bool menuHidden_ = false;
+int32_t menuOffset_ = 0;
+uint32_t menuAnimLastMs_ = 0;
+int32_t drawOffsetX_ = 0;
+char sensorName_[16] = "NO CAMERA";
 
 struct Rect
 {
@@ -189,7 +202,7 @@ struct Layout
 
 Layout layouts_[ItemCount];
 
-enum class DragMode : uint8_t { None, Scroll, Slider, PendingTap, PendingSlider };
+enum class DragMode : uint8_t { None, Scroll, Slider, PendingTap, PendingSlider, MenuTab };
 DragMode dragMode_ = DragMode::None;
 ItemId activeSlider_ = ITEM_COUNT;
 ItemId pendingItem_ = ITEM_COUNT;
@@ -523,6 +536,7 @@ void FillRect(uint32_t *fb, int32_t x, int32_t y, int32_t w, int32_t h, uint32_t
 {
     if (w <= 0 || h <= 0)
         return;
+    x += drawOffsetX_;
     if (x < 0) {
         w += x;
         x = 0;
@@ -737,11 +751,29 @@ void BeginScroll(uint16_t py)
     dragStartScroll_ = scrollY_;
 }
 
+bool InMenuTab(uint16_t px, uint16_t py)
+{
+    const int32_t tabX = int32_t(MenuWidth) - menuOffset_;
+    const int32_t tabY = (int32_t(Display::Height) - MenuTabHeight) / 2;
+    return px >= tabX - MenuTabHitPadding && px < tabX + MenuTabWidth + MenuTabHitPadding &&
+           py >= tabY - MenuTabHitPadding && py < tabY + MenuTabHeight + MenuTabHitPadding;
+}
+
 void HandlePress(uint16_t px, uint16_t py)
 {
     pressX_ = int16_t(px);
     pressY_ = int16_t(py);
     pendingItem_ = ITEM_COUNT;
+
+    if (InMenuTab(px, py)) {
+        menuHidden_ = !menuHidden_;
+        menuAnimLastMs_ = HAL_GetTick();
+        dragMode_ = DragMode::MenuTab;
+        return;
+    }
+
+    if (menuOffset_ != 0)
+        return;
 
     if (px >= MenuWidth)
         return;
@@ -961,52 +993,88 @@ void RenderItem(uint32_t *fb, const ItemDef &def, int32_t y, uint8_t h, uint32_t
 void RenderMenu()
 {
     uint32_t *fb = reinterpret_cast<uint32_t *>(Display::OverlayBackBuffer());
-    /* Панель всегда перекрываем непрозрачным фоном целиком, без промежуточной
-       очистки в ноль: иначе при быстрой прокрутке LTDC успевает показать
-       кадр, где панель ещё прозрачная, и поверх меню мелькает видео. */
+    drawOffsetX_ = 0;
+    for (uint32_t rowIdx = 0; rowIdx < Display::Height; ++rowIdx)
+        memset(fb + rowIdx * Display::Width, 0, OverlayClearWidth * sizeof(uint32_t));
+    for (uint32_t rowIdx = 0; rowIdx < StatusClearHeight; ++rowIdx)
+        memset(fb + rowIdx * Display::Width + (Display::Width - StatusClearWidth), 0,
+               StatusClearWidth * sizeof(uint32_t));
 
-    int32_t total = 0;
-    for (const auto &def : Items)
-        total += HeightFor(def.kind);
-    totalHeight_ = total;
+    if (menuOffset_ < int32_t(MenuWidth)) {
+        int32_t total = 0;
+        for (const auto &def : Items)
+            total += HeightFor(def.kind);
+        totalHeight_ = total;
 
-    const int32_t maxScroll = totalHeight_ > int32_t(Display::Height)
-                                  ? totalHeight_ - int32_t(Display::Height)
-                                  : 0;
-    if (scrollY_ < 0)
-        scrollY_ = 0;
-    if (scrollY_ > maxScroll)
-        scrollY_ = maxScroll;
+        const int32_t maxScroll = totalHeight_ > int32_t(Display::Height)
+                                      ? totalHeight_ - int32_t(Display::Height)
+                                      : 0;
+        if (scrollY_ < 0)
+            scrollY_ = 0;
+        if (scrollY_ > maxScroll)
+            scrollY_ = maxScroll;
 
-    FillRect(fb, 0, 0, MenuWidth, Display::Height, ColorPanel);
+        drawOffsetX_ = -menuOffset_;
+        FillRect(fb, 0, 0, MenuWidth, Display::Height, ColorPanel);
 
-    int32_t y = -scrollY_;
-    for (uint32_t i = 0; i < ItemCount; ++i) {
-        const uint8_t h = HeightFor(Items[i].kind);
-        RenderItem(fb, Items[i], y, h, i);
-        y += h;
+        int32_t y = -scrollY_;
+        for (uint32_t i = 0; i < ItemCount; ++i) {
+            const uint8_t h = HeightFor(Items[i].kind);
+            RenderItem(fb, Items[i], y, h, i);
+            y += h;
+        }
+
+        /* Полоса прокрутки. */
+        if (totalHeight_ > int32_t(Display::Height)) {
+            const int32_t trackH = int32_t(Display::Height) - 8;
+            const int32_t thumbH = trackH * int32_t(Display::Height) / totalHeight_;
+            const int32_t thumbY = 4 + (trackH - thumbH) * scrollY_ / maxScroll;
+            FillRect(fb, int32_t(MenuWidth) - 5, 4, 3, trackH, 0xFF303030);
+            FillRect(fb, int32_t(MenuWidth) - 5, thumbY, 3, thumbH, 0xFF9A9A9A);
+        }
+        drawOffsetX_ = 0;
     }
 
-    /* Полоса прокрутки. */
-    if (totalHeight_ > int32_t(Display::Height)) {
-        const int32_t trackH = int32_t(Display::Height) - 8;
-        const int32_t thumbH = trackH * int32_t(Display::Height) / totalHeight_;
-        const int32_t thumbY = 4 + (trackH - thumbH) * scrollY_ / maxScroll;
-        FillRect(fb, int32_t(MenuWidth) - 5, 4, 3, trackH, 0xFF303030);
-        FillRect(fb, int32_t(MenuWidth) - 5, thumbY, 3, thumbH, 0xFF9A9A9A);
-    }
+    /* Кнопка-язычок меню: видна всегда, двигается вместе с панелью. */
+    const int32_t tabX = int32_t(MenuWidth) - menuOffset_;
+    const int32_t tabY = (int32_t(Display::Height) - MenuTabHeight) / 2;
+    DrawFrame(fb, tabX, tabY, MenuTabWidth, MenuTabHeight, ColorButton, ColorButtonBorder);
+    DrawTextCentered(fb, tabX + MenuTabWidth / 2, tabY + (MenuTabHeight - 16) / 2,
+                     menuHidden_ ? ">" : "<", ColorValue, 2);
 
-    /* Маленький FPS слева сверху поверх превью (правая часть экрана). */
-    char fpsText[24];
-    strcpy(fpsText, "FPS ");
-    FormatUnsigned(fpsText + 4, displayFps_);
-    const int32_t fpsX = int32_t(MenuWidth) + 8;
-    const int32_t fpsY = 8;
-    const int32_t fpsBoxW = 110;
-    FillRect(fb, fpsX - 4, fpsY - 3, fpsBoxW, 22, 0xA0000000);
-    DrawText(fb, fpsX, fpsY, fpsText, ColorValue, 2);
+    /* Сенсор и FPS справа сверху экрана. */
+    char statusText[32];
+    strcpy(statusText, sensorName_);
+    strcat(statusText, "  FPS ");
+    FormatUnsigned(statusText + strlen(statusText), displayFps_);
+    const int32_t statusW = TextWidth(statusText, 2);
+    const int32_t statusX = int32_t(Display::Width) - statusW - 8;
+    const int32_t statusY = 8;
+    FillRect(fb, statusX - 4, statusY - 3, statusW + 8, 22, 0xA0000000);
+    DrawText(fb, statusX, statusY, statusText, ColorValue, 2);
 
     Display::PresentOverlay();
+}
+
+void UpdateMenuAnimation(uint32_t now)
+{
+    const int32_t target = menuHidden_ ? int32_t(MenuWidth) : 0;
+    if (menuOffset_ == target)
+        return;
+    if (now - menuAnimLastMs_ < uint32_t(MenuAnimIntervalMs))
+        return;
+    menuAnimLastMs_ = now;
+
+    if (menuOffset_ < target) {
+        menuOffset_ += MenuAnimStepPx;
+        if (menuOffset_ > target)
+            menuOffset_ = target;
+    } else {
+        menuOffset_ -= MenuAnimStepPx;
+        if (menuOffset_ < target)
+            menuOffset_ = target;
+    }
+    RenderMenu();
 }
 
 } // namespace
@@ -1016,6 +1084,9 @@ bool Ui::Init(CameraCommandHandler &cmd)
     commands = &cmd;
     state = UiState{};
     scrollY_ = 0;
+    menuHidden_ = false;
+    menuOffset_ = 0;
+    menuAnimLastMs_ = 0;
     dragMode_ = DragMode::None;
     touchPressed_ = false;
     lastTouchPollMs_ = 0;
@@ -1044,6 +1115,7 @@ void Ui::Update(uint32_t displayFps, uint32_t sensorFps, uint32_t encodedFps)
 void Ui::PollTouch()
 {
     const uint32_t now = HAL_GetTick();
+    UpdateMenuAnimation(now);
     if (now - lastTouchPollMs_ < 15)
         return;
     lastTouchPollMs_ = now;
@@ -1103,6 +1175,17 @@ void Ui::SetBlcResult(bool ok, uint8_t r, uint8_t g, uint8_t b)
         strcat(state.blcStatus, num);
     } else {
         strcpy(state.blcStatus, "BLC fail: dark frame needed");
+    }
+    RenderMenu();
+}
+
+void Ui::SetSensorName(const char *name)
+{
+    if (name == nullptr) {
+        strcpy(sensorName_, "NO CAMERA");
+    } else {
+        strncpy(sensorName_, name, sizeof(sensorName_) - 1);
+        sensorName_[sizeof(sensorName_) - 1] = '\0';
     }
     RenderMenu();
 }

@@ -20,6 +20,7 @@ class Sensor {
     virtual bool SetExposureGain(uint32_t us, uint32_t mDb) = 0;
     virtual uint32_t GainMdb() const = 0;
 
+    virtual const char *Name() const = 0;
     virtual IspTypes::Inp BayerPattern() const = 0;
     virtual uint32_t LinkBitrateMbps() const = 0;
     virtual SensorModeGeometry ModeGeometry(uint8_t sensorMode) const = 0;

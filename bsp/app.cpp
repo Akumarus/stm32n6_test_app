@@ -280,6 +280,7 @@ void App::Init()
     Ui::Init(commands);
 
     camera.probe();
+    Ui::SetSensorName(camera.sensorName());
     const OutputResolution bootRes = camera.resolveOutput(0, 0);
     camera.init(bootRes, videoFormat);
 
