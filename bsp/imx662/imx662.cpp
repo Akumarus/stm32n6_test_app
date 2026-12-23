@@ -21,18 +21,6 @@ bool ReadBlkLevel(ISccb &sccb, uint16_t addr, uint8_t &blk, uint8_t &blkMsb)
 
 } // namespace
 
-bool Imx662::FindAddress(ISccb &sccb, uint16_t &addr)
-{
-    for (uint16_t a : SlaveAddresses) {
-        uint8_t blk = 0;
-        if (sccb.Read(a, RegBlkLevel, &blk)) {
-            addr = a;
-            return true;
-        }
-    }
-    return false;
-}
-
 bool Imx662::Probe(ISccb &sccb, uint16_t &addr)
 {
     for (uint16_t a : SlaveAddresses) {

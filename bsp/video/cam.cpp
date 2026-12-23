@@ -25,16 +25,10 @@ bool Cam::probe()
 
     sensor_ = SensorType::Imx335;
     uint16_t addr = 0x34;
-#if defined(CAMERA_SENSOR_FORCE_IMX662)
-    sensor_ = SensorType::Imx662;
-    Imx662::FindAddress(sccb, addr);
-    imx662_.SetAddress(addr);
-#elif !defined(CAMERA_SENSOR_FORCE_IMX335)
     if (Imx662::Probe(sccb, addr)) {
         sensor_ = SensorType::Imx662;
         imx662_.SetAddress(addr);
     }
-#endif
 
     /* IMX662: выходной Bayer-порядок RGGB (см. Image Data output format
        в datasheet, Pixel Array Image Drawing), 2 lane 720 Mbps -> D-PHY 700. */

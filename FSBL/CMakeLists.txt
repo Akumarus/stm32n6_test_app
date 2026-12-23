@@ -46,22 +46,10 @@ include("mx-generated.cmake")
 # In order to use CMake for cross-compiling
 set(CMAKE_CXX_COMPILER_FORCED "true")
 
-# Camera sensor selection: auto (detect via I2C), imx335 or imx662.
-set(CAMERA_SENSOR "auto" CACHE STRING "Camera sensor: auto, imx335 or imx662")
-set_property(CACHE CAMERA_SENSOR PROPERTY STRINGS auto imx335 imx662)
-
 # Add project symbols (macros)
 target_compile_definitions(${CMAKE_PROJECT_NAME} PRIVATE
     # Add user defined symbols
 )
-
-if(CAMERA_SENSOR STREQUAL "imx662")
-    target_compile_definitions(${CMAKE_PROJECT_NAME} PRIVATE CAMERA_SENSOR_FORCE_IMX662=1)
-elseif(CAMERA_SENSOR STREQUAL "imx335")
-    target_compile_definitions(${CMAKE_PROJECT_NAME} PRIVATE CAMERA_SENSOR_FORCE_IMX335=1)
-elseif(NOT CAMERA_SENSOR STREQUAL "auto")
-    message(FATAL_ERROR "Unknown CAMERA_SENSOR='${CAMERA_SENSOR}' (use auto, imx335 or imx662)")
-endif()
 
 # Enable CMake support for ASM and C languages
 enable_language(C ASM)

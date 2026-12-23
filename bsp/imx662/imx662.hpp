@@ -11,9 +11,6 @@ class Imx662 {
        возвращает в addr (в формате HAL: 7-битный адрес << 1). */
     static bool Probe(ISccb &sccb, uint16_t &addr);
 
-    /* Ищет любой отвечающий IMX662 адрес (для принудительного режима). */
-    static bool FindAddress(ISccb &sccb, uint16_t &addr);
-
     void SetAddress(uint16_t addr) { addr_ = addr; }
 
     bool Init();
