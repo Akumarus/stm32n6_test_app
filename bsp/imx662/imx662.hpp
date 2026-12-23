@@ -1,24 +1,28 @@
 #pragma once
 #include "../macro.hpp"
+#include "../video/sensor.hpp"
 #include "imx662_reg.hpp"
 #include "sccb.hpp"
 
-class Imx662 {
+class Imx662 : public Sensor {
   public:
     explicit Imx662(ISccb &sccb) : sccb(sccb) {}
 
     static bool Probe(ISccb &sccb, uint16_t &addr);
     void SetAddress(uint16_t addr) { addr_ = addr; }
 
-    bool Init();
+    bool Init() override;
     uint32_t ReadId();
-    bool SetStream(bool on);
-    bool SetMode(uint8_t mode, uint8_t bits = 10);
-    bool SetExposure(uint32_t us);
-    bool SetGain(uint32_t mDb);
-    bool SetExposureGain(uint32_t us, uint32_t mDb);
+    bool SetStream(bool on) override;
+    bool SetMode(uint8_t mode, uint8_t bits = 10) override;
+    bool SetExposure(uint32_t us) override;
+    bool SetGain(uint32_t mDb) override;
+    bool SetExposureGain(uint32_t us, uint32_t mDb) override;
 
-    uint32_t GainMdb() const { return lastGainMdb; }
+    uint32_t GainMdb() const override { return lastGainMdb; }
+    IspTypes::Inp BayerPattern() const override { return IspTypes::Inp::Rggb; }
+    uint32_t LinkBitrateMbps() const override;
+    SensorModeGeometry ModeGeometry(uint8_t sensorMode) const override;
 
   private:
     bool WriteTable(const imx662::Reg *regs, uint16_t n);
@@ -37,13 +41,22 @@ class Imx662 {
     static constexpr uint16_t RegMDBIT = 0x3023;
     static constexpr uint16_t RegAdbit = 0x3022;
 
-    /* HMAX = 1980, внутренний пиксельный клок 74.25 МГц:
-       1H = 1980 / 74.25e6 = 26.6667 мкс, 37.5 строк на 1 мс. */
     static constexpr uint32_t LinesPerMsNum = 3;
     static constexpr uint32_t LinesPerMsDen = 80; // 3/80 строки на мкс
     static constexpr uint32_t ShrMin = 4;         // SHR0 >= 4 (RM)
     static constexpr uint32_t GainMaxMdb = 72000; // 0..72 дБ, шаг 0.3 дБ
     static constexpr uint16_t GainMaxCode = 240;  // код усиления 0..240
+
+    static constexpr uint32_t FullLinkBitrateMbps = 720;
+    static constexpr uint32_t BinningLinkBitrateMbps = 594;
+
+    static constexpr uint32_t FullW = 1936;
+    static constexpr uint32_t FullH = 1100;
+    static constexpr uint32_t BinnW = 968;
+    static constexpr uint32_t BinnH = 550;
+
+    static constexpr SensorModeGeometry FullGeometry{FullW, FullH};
+    static constexpr SensorModeGeometry BinnGeometry{BinnW, BinnH};
 
     uint32_t lastExposureUs = 30000;
     uint32_t lastGainMdb = 0;

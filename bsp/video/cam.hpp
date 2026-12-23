@@ -4,10 +4,8 @@
 #include "../hal/stm32/i2c.hpp"
 #include "../hal/stm32/isp/pipe1.hpp"
 #include "../macro.hpp"
-#include "../imx335/imx335.hpp"
-#include "../imx662/imx662.hpp"
 #include "../sccb/sccb.hpp"
-#include "sensor_type.hpp"
+#include "sensor.hpp"
 #include "video.hpp"
 #include <cstdint>
 
@@ -20,7 +18,7 @@ class Cam {
     bool init(const OutputResolution &res, VideoFormat format, uint32_t bufferAddr = 0x90000000u);
     bool configure(const OutputResolution &res, VideoFormat format);
 
-    SensorType sensorType() const { return sensor_; }
+    OutputResolution resolveOutput(uint8_t outputMode, uint8_t sensorMode) const;
 
     IspTypes::Config &config() { return video_.config(); }
     Pipe1<&hdcmipp> &isp() { return video_.isp(); }
@@ -46,8 +44,6 @@ class Cam {
 
     I2c<&hi2c1> i2c{100};
     Sccb<I2c<&hi2c1>> sccb;
-    Imx335 imx335_;
-    Imx662 imx662_;
-    SensorType sensor_ = SensorType::Imx335;
+    Sensor *sensor_ = nullptr;
     bool probed_ = false;
 };

@@ -1,5 +1,24 @@
 #include "imx335.hpp"
 
+bool Imx335::Probe(ISccb &sccb, uint16_t &addr)
+{
+    uint8_t id = 0xFF;
+    RETURN_IF_FALSE(sccb.Read(Addr, RegId, &id));
+    RETURN_IF_TRUE(id != ChipId);
+    addr = Addr;
+    return true;
+}
+
+uint32_t Imx335::LinkBitrateMbps() const
+{
+    return 1600;
+}
+
+SensorModeGeometry Imx335::ModeGeometry(uint8_t sensorMode) const
+{
+    return sensorMode ? BinnGeometry : FullGeometry;
+}
+
 bool Imx335::Init()
 {
     return SetMode(0, 10);
@@ -8,40 +27,34 @@ bool Imx335::Init()
 bool Imx335::SetMode(uint8_t mode, uint8_t bits)
 {
     bool res = WriteTable(imx335::Res2592x1944,
-                          sizeof(imx335::Res2592x1944) /
-                              sizeof(imx335::Res2592x1944[0]));
+                          sizeof(imx335::Res2592x1944) / sizeof(imx335::Res2592x1944[0]));
 
     if (mode != 0) {
         /* 2x2 binning: 1312x972, строка короче в 2 раза */
-        res = WriteTable(imx335::ResBinning1312x972,
-                         sizeof(imx335::ResBinning1312x972) /
-                             sizeof(imx335::ResBinning1312x972[0])) &&
+        res = WriteTable(imx335::ResBinning1312x972, sizeof(imx335::ResBinning1312x972) /
+                                                         sizeof(imx335::ResBinning1312x972[0])) &&
               res;
         res = WriteTable(imx335::VmaxBinning,
-                         sizeof(imx335::VmaxBinning) /
-                             sizeof(imx335::VmaxBinning[0])) &&
+                         sizeof(imx335::VmaxBinning) / sizeof(imx335::VmaxBinning[0])) &&
               res;
-        linesPerMs = 270;   /* 9000 строк / 33.3 мс */
+        linesPerMs = 270; /* 9000 строк / 33.3 мс */
         currentMode = 1;
     } else {
-        res = WriteTable(imx335::VmaxFull,
-                         sizeof(imx335::VmaxFull) /
-                             sizeof(imx335::VmaxFull[0])) &&
-              res;
-        linesPerMs = 135;   /* 4500 строк / 33.3 мс */
+        res =
+            WriteTable(imx335::VmaxFull, sizeof(imx335::VmaxFull) / sizeof(imx335::VmaxFull[0])) &&
+            res;
+        linesPerMs = 135; /* 4500 строк / 33.3 мс */
         currentMode = 0;
     }
 
     if (bits == 12) {
         res = WriteTable(imx335::Mode2Lane12bit,
-                         sizeof(imx335::Mode2Lane12bit) /
-                             sizeof(imx335::Mode2Lane12bit[0])) &&
+                         sizeof(imx335::Mode2Lane12bit) / sizeof(imx335::Mode2Lane12bit[0])) &&
               res;
         bitDepth = 12;
     } else {
         res = WriteTable(imx335::Mode2Lane10bit,
-                         sizeof(imx335::Mode2Lane10bit) /
-                             sizeof(imx335::Mode2Lane10bit[0])) &&
+                         sizeof(imx335::Mode2Lane10bit) / sizeof(imx335::Mode2Lane10bit[0])) &&
               res;
         bitDepth = 10;
     }

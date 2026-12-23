@@ -17,9 +17,9 @@ class Csi {
         return true;
     }
 
-    /* Задаёт требуемую скорость D-PHY (DCMIPP_CSI_PHY_BT_*). Применяется
+    /* Задаёт требуемую скорость D-PHY в Мбит/с на линию. Применяется
        один раз перед конфигурацией пайплайна. */
-    void setPhyBitrate(uint32_t bitrate) { phyBitrateTarget_ = bitrate; }
+    void setPhyBitrate(uint32_t bitrateMbps) { phyBitrateTarget_ = toHalBitrate(bitrateMbps); }
 
     bool applyPhyBitrate()
     {
@@ -99,6 +99,15 @@ class Csi {
     static uint32_t TakePipe2Frames() { return Take(pipe2Frame); }
 
   private:
+    static uint32_t toHalBitrate(uint32_t mbps)
+    {
+        if (mbps <= 600u)
+            return DCMIPP_CSI_PHY_BT_600;
+        if (mbps <= 720u)
+            return DCMIPP_CSI_PHY_BT_700;
+        return DCMIPP_CSI_PHY_BT_1600;
+    }
+
     static uint32_t Take(volatile uint32_t &counter)
     {
         Critical critical;

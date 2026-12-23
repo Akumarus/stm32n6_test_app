@@ -280,7 +280,7 @@ void App::Init()
     Ui::Init(commands);
 
     camera.probe();
-    const OutputResolution bootRes = Protocol::ResolveOutput(0, 0, camera.sensorType());
+    const OutputResolution bootRes = camera.resolveOutput(0, 0);
     camera.init(bootRes, videoFormat);
 
     /* Начальные значения меню — те же, что camera.py отправляет при подключении. */
@@ -372,8 +372,7 @@ void App::HandleConfiguration()
         hdrActive = false;
     }
 
-    const OutputResolution res =
-        Protocol::ResolveOutput(outputMode, sensorMode, camera.sensorType());
+    const OutputResolution res = camera.resolveOutput(outputMode, sensorMode);
     display.stop();
     camera.stop();
     camera.setMode(sensorMode, bitDepth);
@@ -403,8 +402,7 @@ void App::HandleConfiguration()
 
 void App::HandleBlackLevelCalibration()
 {
-    const OutputResolution raw =
-        Protocol::ResolveOutput(outputMode, sensorMode, camera.sensorType());
+    const OutputResolution raw = camera.resolveOutput(outputMode, sensorMode);
     uint8_t r = 0;
     uint8_t g = 0;
     uint8_t b = 0;

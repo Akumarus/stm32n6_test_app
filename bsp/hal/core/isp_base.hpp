@@ -8,6 +8,13 @@ enum class VideoFormat : uint8_t {
     Yuv420 = 1, /* DCMIPP отдаёт YUV420_3 (YV12), VENC кодирует как есть */
 };
 
+/* Разрешение кадра, который сенсор выдаёт в ISP (ширина и высота). */
+struct SensorModeGeometry
+{
+    uint32_t width;
+    uint32_t height;
+};
+
 /* Размеры RAW-кадра сенсора, его активной области и выходного кадра плюс
    параметры кропа для выбранного режима сенсора/выхода. */
 struct OutputResolution
@@ -25,6 +32,9 @@ struct OutputResolution
     uint32_t cropStartX;
     uint32_t cropStartY;
 };
+
+/* Подбирает кроп и размеры выходного кадра под выбранный режим ISP. */
+OutputResolution ResolveIspOutput(uint8_t outputMode, const SensorModeGeometry &geometry);
 
 template <class Derived>
 class IspBase : public IspTypes {

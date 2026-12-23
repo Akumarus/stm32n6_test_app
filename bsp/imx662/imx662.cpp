@@ -1,5 +1,15 @@
 #include "imx662.hpp"
 
+uint32_t Imx662::LinkBitrateMbps() const
+{
+    return currentMode ? BinningLinkBitrateMbps : FullLinkBitrateMbps;
+}
+
+SensorModeGeometry Imx662::ModeGeometry(uint8_t sensorMode) const
+{
+    return sensorMode ? BinnGeometry : FullGeometry;
+}
+
 namespace {
 
 constexpr uint16_t SlaveAddresses[] = {0x34, 0x20, 0x6C, 0x6E};

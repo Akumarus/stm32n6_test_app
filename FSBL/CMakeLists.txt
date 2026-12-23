@@ -73,6 +73,7 @@ target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE
 
 # Add sources to executable
 target_sources(${CMAKE_PROJECT_NAME} PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/../bsp/hal/core/isp_base.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../bsp/hal/jpeg.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../bsp/hal/display.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../bsp/hal/ui.cpp
@@ -80,6 +81,7 @@ target_sources(${CMAKE_PROJECT_NAME} PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/../bsp/usb/cdc.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../bsp/usb/protocol.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../bsp/video/cam.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../bsp/video/sensor.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../bsp/usb/camera_command_handler.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../bsp/app.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../bsp/main.cpp

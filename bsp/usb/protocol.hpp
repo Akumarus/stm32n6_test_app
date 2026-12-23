@@ -1,5 +1,4 @@
 #pragma once
-#include "../video/sensor_type.hpp"
 #include "isp_base.hpp"
 #include <cstdint>
 
@@ -98,10 +97,6 @@ class Protocol {
     FrameStatus PollFrame();
 
     bool IsSending() const { return frameState_ != FrameState::Idle; }
-
-    /* Переводит режимы сенсора/выхода в размеры и параметры кропа. */
-    static OutputResolution ResolveOutput(uint8_t outputMode, uint8_t sensorMode,
-                                          SensorType sensor = SensorType::Imx335);
 
   private:
     enum class FrameState : uint8_t {
