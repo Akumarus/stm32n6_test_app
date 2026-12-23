@@ -8,16 +8,22 @@ enum class VideoFormat : uint8_t {
     Yuv420 = 1, /* DCMIPP отдаёт YUV420_3 (YV12), VENC кодирует как есть */
 };
 
-/* Размеры сенсора и выходного кадра плюс параметры вертикального кропа
-   для выбранного режима сенсора/выхода. */
+/* Размеры RAW-кадра сенсора, его активной области и выходного кадра плюс
+   параметры кропа для выбранного режима сенсора/выхода. */
 struct OutputResolution
 {
     uint32_t sensorWidth;
     uint32_t sensorHeight;
+    uint32_t activeStartX;
+    uint32_t activeStartY;
+    uint32_t activeWidth;
+    uint32_t activeHeight;
     uint32_t width;
     uint32_t height;
+    uint32_t cropWidth;
     uint32_t cropHeight;
-    uint32_t cropStart;
+    uint32_t cropStartX;
+    uint32_t cropStartY;
 };
 
 template <class Derived>

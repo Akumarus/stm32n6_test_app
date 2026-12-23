@@ -5,7 +5,9 @@
 #include "../hal/stm32/isp/pipe1.hpp"
 #include "../macro.hpp"
 #include "../imx335/imx335.hpp"
+#include "../imx662/imx662.hpp"
 #include "../sccb/sccb.hpp"
+#include "sensor_type.hpp"
 #include "video.hpp"
 #include <cstdint>
 
@@ -13,8 +15,12 @@ class Cam {
   public:
     explicit Cam(Video<Pipe1<&hdcmipp>> &video);
 
+    /* Инициализирует I2C/CSI и определяет сенсор (IMX335/IMX662). */
+    bool probe();
     bool init(const OutputResolution &res, VideoFormat format, uint32_t bufferAddr = 0x90000000u);
     bool configure(const OutputResolution &res, VideoFormat format);
+
+    SensorType sensorType() const { return sensor_; }
 
     IspTypes::Config &config() { return video_.config(); }
     Pipe1<&hdcmipp> &isp() { return video_.isp(); }
@@ -25,11 +31,11 @@ class Cam {
     uint32_t rawImageYLen() const { return video_.rawImageYLen(); }
     uint32_t rawImageCLen() const { return video_.rawImageCLen(); }
 
-    bool setMode(uint8_t mode, uint8_t bits = 10) { return sensor.SetMode(mode, bits); }
-    bool setExposure(uint32_t us) { return sensor.SetExposure(us); }
-    bool setGain(uint32_t mDb) { return sensor.SetGain(mDb); }
-    bool setExposureGain(uint32_t us, uint32_t mDb) { return sensor.SetExposureGain(us, mDb); }
-    uint32_t gainMdb() const { return sensor.GainMdb(); }
+    bool setMode(uint8_t mode, uint8_t bits = 10);
+    bool setExposure(uint32_t us);
+    bool setGain(uint32_t mDb);
+    bool setExposureGain(uint32_t us, uint32_t mDb);
+    uint32_t gainMdb() const;
 
     bool startCapture();
     bool startStream();
@@ -38,7 +44,10 @@ class Cam {
   private:
     Video<Pipe1<&hdcmipp>> &video_;
 
-    I2c1 i2c;
-    Sccb<I2c1> sccb;
-    Imx335 sensor;
+    I2c<&hi2c1> i2c{100};
+    Sccb<I2c<&hi2c1>> sccb;
+    Imx335 imx335_;
+    Imx662 imx662_;
+    SensorType sensor_ = SensorType::Imx335;
+    bool probed_ = false;
 };

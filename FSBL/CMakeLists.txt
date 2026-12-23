@@ -46,10 +46,22 @@ include("mx-generated.cmake")
 # In order to use CMake for cross-compiling
 set(CMAKE_CXX_COMPILER_FORCED "true")
 
+# Camera sensor selection: auto (detect via I2C), imx335 or imx662.
+set(CAMERA_SENSOR "auto" CACHE STRING "Camera sensor: auto, imx335 or imx662")
+set_property(CACHE CAMERA_SENSOR PROPERTY STRINGS auto imx335 imx662)
+
 # Add project symbols (macros)
 target_compile_definitions(${CMAKE_PROJECT_NAME} PRIVATE
     # Add user defined symbols
 )
+
+if(CAMERA_SENSOR STREQUAL "imx662")
+    target_compile_definitions(${CMAKE_PROJECT_NAME} PRIVATE CAMERA_SENSOR_FORCE_IMX662=1)
+elseif(CAMERA_SENSOR STREQUAL "imx335")
+    target_compile_definitions(${CMAKE_PROJECT_NAME} PRIVATE CAMERA_SENSOR_FORCE_IMX335=1)
+elseif(NOT CAMERA_SENSOR STREQUAL "auto")
+    message(FATAL_ERROR "Unknown CAMERA_SENSOR='${CAMERA_SENSOR}' (use auto, imx335 or imx662)")
+endif()
 
 # Enable CMake support for ASM and C languages
 enable_language(C ASM)
@@ -57,6 +69,7 @@ enable_language(C ASM)
 # Add include paths
 target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/../bsp/imx335
+    ${CMAKE_CURRENT_SOURCE_DIR}/../bsp/imx662
     ${CMAKE_CURRENT_SOURCE_DIR}/../bsp/sccb
     ${CMAKE_CURRENT_SOURCE_DIR}/../bsp/hal
     ${CMAKE_CURRENT_SOURCE_DIR}/../bsp/hal/core
@@ -84,6 +97,7 @@ target_sources(${CMAKE_PROJECT_NAME} PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/../bsp/main.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../bsp/psram.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../bsp/imx335/imx335.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../bsp/imx662/imx662.cpp
 
     ${CMAKE_CURRENT_SOURCE_DIR}/../Middlewares/ST/VideoEncoder_EWL/ewl_impl.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../Middlewares/Third_Party/VideoEncoder/source/common/encasiccontroller.c

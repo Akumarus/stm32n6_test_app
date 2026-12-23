@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Просмотр кадров по USB CDC от STM32N6 (IMX335) на Qt.
+"""Просмотр кадров по USB CDC от STM32N6 (IMX335 / IMX662) на Qt.
 
 Протокол кадров: magic(4) | w u16 | h u16 | size u32 | id u32 | данные
     'FRM1' — RGB565 little-endian
@@ -84,12 +84,12 @@ RGB888 = _qt_enum(QtGui.QImage, "Format.Format_RGB888", "Format_RGB888")
 MAGICS = (b"FRM1", b"JPG1", b"BLK1", b"BPR1")
 HDR = struct.Struct("<4sHHII")
 
-# Экспозиция IMX335, мкс (ограничение сверху — VMAX при 30 fps)
+# Экспозиция сенсора (IMX335 / IMX662), мкс (ограничение сверху — VMAX при 30 fps)
 EXP_MIN_US = 10
 EXP_MAX_US = 33000
 EXP_DEFAULT_US = 30000
 
-# Аналоговое усиление IMX335: код 0..100, шаг 0.3 дБ (0..30 дБ)
+# Аналоговое усиление (IMX335 / IMX662): код 0..100, шаг 0.3 дБ (0..30 дБ)
 AG_MIN_CODE = 0
 AG_MAX_CODE = 100
 AG_DEFAULT_CODE = 0
@@ -573,7 +573,7 @@ class HistogramWindow(QtWidgets.QWidget):
 class App(QtWidgets.QMainWindow):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("IMX335 viewer (JPEG / RGB565)")
+        self.setWindowTitle("IMX335 / IMX662 viewer (JPEG / RGB565)")
         self.resize(1440, 900)
 
         self.reader = None
@@ -710,7 +710,7 @@ class App(QtWidgets.QMainWindow):
         self.exp_spin.setValue(EXP_DEFAULT_US)
         self.exp_spin.setSuffix(" мкс")
         self.exp_spin.setFixedWidth(100)
-        self.exp_spin.setToolTip("Экспозиция IMX335, микросекунды")
+        self.exp_spin.setToolTip("Экспозиция сенсора (IMX335/IMX662), микросекунды")
         self.exp_spin.valueChanged.connect(self._exp_spin_changed)
         row.addWidget(self.exp_spin)
         lay.addLayout(row)
@@ -723,7 +723,7 @@ class App(QtWidgets.QMainWindow):
         self.ag_slider.setPageStep(5)
         self.ag_slider.setValue(AG_DEFAULT_CODE)
         self.ag_slider.setToolTip(
-            "Аналоговое усиление, шаг 0.3 дБ — аппаратный минимум IMX335")
+            "Аналоговое усиление, шаг 0.3 дБ — аппаратный минимум сенсора")
         self.ag_slider.valueChanged.connect(self._ag_slider_changed)
         row.addWidget(self.ag_slider, 1)
 
@@ -734,7 +734,7 @@ class App(QtWidgets.QMainWindow):
         self.ag_spin.setValue(AG_DEFAULT_CODE * AG_STEP_DB)
         self.ag_spin.setSuffix(" дБ")
         self.ag_spin.setFixedWidth(90)
-        self.ag_spin.setToolTip("Аналоговое усиление IMX335, 0…30 дБ")
+        self.ag_spin.setToolTip("Аналоговое усиление сенсора (IMX335/IMX662), 0…30 дБ")
         self.ag_spin.valueChanged.connect(self._ag_spin_changed)
         row.addWidget(self.ag_spin)
         lay.addLayout(row)

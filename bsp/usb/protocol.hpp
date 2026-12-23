@@ -1,4 +1,5 @@
 #pragma once
+#include "../video/sensor_type.hpp"
 #include "isp_base.hpp"
 #include <cstdint>
 
@@ -19,7 +20,8 @@
      set-bad-pixel-strength-<0..7>      — ручная агрессивность BPR
      set-bad-pixel-auto-<0|1>           — авто-петля BPR по BADCNT
      get-bad-pixel                      — статус BPR кадром BPR1
-     set-sensor-mode-<0|1>              — 0 = 2592x1944, 1 = 1312x972 (binning)
+     set-sensor-mode-<0|1>              — IMX335: 0 = 2592x1944, 1 = 1312x972 (binning);
+                                          IMX662: 0 = 1920x1080, 1 = 960x540 (binning)
      set-output-mode-<0..3>             — 0 = 640x480, 1 = HD, 2 = FullHD, 3 = 2K
      set-bit-depth-<10|12>              — битность сенсора
      set-video-format-<0|1>             — 0 = RGB565 (VENC делает RGB→YUV),
@@ -98,7 +100,8 @@ class Protocol {
     bool IsSending() const { return frameState_ != FrameState::Idle; }
 
     /* Переводит режимы сенсора/выхода в размеры и параметры кропа. */
-    static OutputResolution ResolveOutput(uint8_t outputMode, uint8_t sensorMode);
+    static OutputResolution ResolveOutput(uint8_t outputMode, uint8_t sensorMode,
+                                          SensorType sensor = SensorType::Imx335);
 
   private:
     enum class FrameState : uint8_t {

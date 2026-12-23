@@ -139,8 +139,8 @@ float ClampF(float v, float lo, float hi)
     return v;
 }
 
-void CombineHdr(const uint8_t *longBuf, const uint8_t *shortBuf, uint8_t *outBuf,
-                uint32_t longUs, uint32_t shortUs)
+void CombineHdr(const uint8_t *longBuf, const uint8_t *shortBuf, uint8_t *outBuf, uint32_t longUs,
+                uint32_t shortUs)
 {
     const uint16_t *a16 = reinterpret_cast<const uint16_t *>(longBuf);
     const uint16_t *b16 = reinterpret_cast<const uint16_t *>(shortBuf);
@@ -153,12 +153,12 @@ void CombineHdr(const uint8_t *longBuf, const uint8_t *shortBuf, uint8_t *outBuf
     for (uint32_t i = 0; i < DisplayPixels; i += 3u) {
         const uint16_t va = a16[i];
         const uint16_t vb = b16[i];
-        const float la = (0.299f * float((va >> 11) & 31u) / 31.0f +
-                          0.587f * float((va >> 5) & 63u) / 63.0f +
-                          0.114f * float(va & 31u) / 31.0f);
-        const float lb = (0.299f * float((vb >> 11) & 31u) / 31.0f +
-                          0.587f * float((vb >> 5) & 63u) / 63.0f +
-                          0.114f * float(vb & 31u) / 31.0f);
+        const float la =
+            (0.299f * float((va >> 11) & 31u) / 31.0f + 0.587f * float((va >> 5) & 63u) / 63.0f +
+             0.114f * float(va & 31u) / 31.0f);
+        const float lb =
+            (0.299f * float((vb >> 11) & 31u) / 31.0f + 0.587f * float((vb >> 5) & 63u) / 63.0f +
+             0.114f * float(vb & 31u) / 31.0f);
         if (la > 0.08f && la < 0.70f && lb > 0.05f) {
             sumA += la;
             sumB += lb;
@@ -209,12 +209,26 @@ static OutputResolution PreviewResolution(const OutputResolution &in)
     res.width = Display::Width;
     res.height = Display::Height;
 
-    uint32_t cropH = uint32_t((uint64_t(in.sensorWidth) * res.height + res.width / 2u) / res.width);
+    uint32_t cropW = in.activeWidth;
+    uint32_t cropH = uint32_t(((uint64_t)in.activeWidth * res.height + res.width / 2u) / res.width);
+    if (cropH > in.activeHeight) {
+        cropH = in.activeHeight;
+        cropW = uint32_t(((uint64_t)in.activeHeight * res.width + res.height / 2u) / res.height);
+    }
+    if (cropW > in.activeWidth)
+        cropW = in.activeWidth;
+    if (cropH > in.activeHeight)
+        cropH = in.activeHeight;
+    cropW = (cropW + 1u) & ~1u;
     cropH = (cropH + 1u) & ~1u;
-    if (cropH > in.sensorHeight)
-        cropH = in.sensorHeight;
+    if (cropW > in.activeWidth)
+        cropW = in.activeWidth & ~1u;
+    if (cropH > in.activeHeight)
+        cropH = in.activeHeight & ~1u;
+    res.cropWidth = cropW;
     res.cropHeight = cropH;
-    res.cropStart = ((in.sensorHeight - cropH) / 2u) & ~1u;
+    res.cropStartX = (in.activeStartX + (in.activeWidth - cropW) / 2u) & ~1u;
+    res.cropStartY = (in.activeStartY + (in.activeHeight - cropH) / 2u) & ~1u;
     return res;
 }
 
@@ -258,8 +272,6 @@ void App::Init()
 
     BpcAuto<Pipe1<&hdcmipp>>::set(camera.isp(), false);
 
-    const OutputResolution bootRes = Protocol::ResolveOutput(0, 0);
-
     SystemIsolation_Config();
 
     /* Тач инициализируем до LCD: сброс GT911 использует общую с LCD линию PE1. */
@@ -267,14 +279,15 @@ void App::Init()
     Display::Init();
     Ui::Init(commands);
 
+    camera.probe();
+    const OutputResolution bootRes = Protocol::ResolveOutput(0, 0, camera.sensorType());
     camera.init(bootRes, videoFormat);
 
     /* Начальные значения меню — те же, что camera.py отправляет при подключении. */
     {
         const UiState &st = Ui::State();
         uint32_t lut[9];
-        for (uint8_t i = 0; i < 9; ++i)
-            lut[i] = st.contrastLut[i];
+        for (uint8_t i = 0; i < 9; ++i) lut[i] = st.contrastLut[i];
         commands.OnWhiteBalance(st.wbR, st.wbG, st.wbB);
         commands.OnIspExposure(1000);
         commands.OnBlackLevel(st.blcR, st.blcG, st.blcB);
@@ -359,7 +372,8 @@ void App::HandleConfiguration()
         hdrActive = false;
     }
 
-    const OutputResolution res = Protocol::ResolveOutput(outputMode, sensorMode);
+    const OutputResolution res =
+        Protocol::ResolveOutput(outputMode, sensorMode, camera.sensorType());
     display.stop();
     camera.stop();
     camera.setMode(sensorMode, bitDepth);
@@ -389,7 +403,8 @@ void App::HandleConfiguration()
 
 void App::HandleBlackLevelCalibration()
 {
-    const OutputResolution raw = Protocol::ResolveOutput(outputMode, sensorMode);
+    const OutputResolution raw =
+        Protocol::ResolveOutput(outputMode, sensorMode, camera.sensorType());
     uint8_t r = 0;
     uint8_t g = 0;
     uint8_t b = 0;
@@ -512,7 +527,8 @@ void App::HandleAuto(uint32_t now)
 
                 uint32_t newCode = code;
                 if (std::fabs(rest - 1.0f) > 0.02f) {
-                    int32_t delta = int32_t(20.0f * std::log10(rest) / 0.3f + (rest >= 1.0f ? 0.5f : -0.5f));
+                    int32_t delta =
+                        int32_t(20.0f * std::log10(rest) / 0.3f + (rest >= 1.0f ? 0.5f : -0.5f));
                     if (delta < -8)
                         delta = -8;
                     if (delta > 8)

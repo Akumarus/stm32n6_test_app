@@ -21,6 +21,7 @@ using GpioB14 = Gpio<GPIOB_BASE, GPIO_PIN_14>; /* LCD_HSYNC */
 using GpioB15 = Gpio<GPIOB_BASE, GPIO_PIN_15>; /* LCD G4 */
 
 using GpioC01 = Gpio<GPIOC_BASE, GPIO_PIN_1>; /* I2C1_SDA (SCCB сенсора) */
+using GpioC08 = Gpio<GPIOC_BASE, GPIO_PIN_8>; /* PON модуля камеры (через обратный шлейф) */
 
 using GpioD04 = Gpio<GPIOD_BASE, GPIO_PIN_4>;   /* I2C2_SDA (GT911) */
 using GpioD08 = Gpio<GPIOD_BASE, GPIO_PIN_8>;   /* LCD R7 */

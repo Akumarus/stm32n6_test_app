@@ -2,7 +2,7 @@
 /**
   ******************************************************************************
   * @file    dcmipp.c
-  * @brief   DCMIPP + CSI configuration for IMX335 (2 lanes, RAW10),
+  * @brief   DCMIPP + CSI configuration for IMX335/IMX662 (2 lanes, RAW10),
   *          PIPE1: demosaic -> downsize 640x480 -> RGB565
   ******************************************************************************
   */

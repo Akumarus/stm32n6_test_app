@@ -17,6 +17,45 @@ class Csi {
         return true;
     }
 
+    /* Задаёт требуемую скорость D-PHY (DCMIPP_CSI_PHY_BT_*). Применяется
+       один раз перед конфигурацией пайплайна. */
+    void setPhyBitrate(uint32_t bitrate) { phyBitrateTarget_ = bitrate; }
+
+    bool applyPhyBitrate()
+    {
+        if (phyBitrateTarget_ == 0 || phyBitrateTarget_ == phyBitrateApplied_)
+            return true;
+
+        DCMIPP_CSI_ConfTypeDef config = {};
+        config.PHYBitrate = phyBitrateTarget_;
+        config.DataLaneMapping = DCMIPP_CSI_PHYSICAL_DATA_LANES;
+        config.NumberOfLanes = DCMIPP_CSI_TWO_DATA_LANES;
+        RETURN_IF_FALSE(HAL_DCMIPP_CSI_SetConfig(Handle, &config) == HAL_OK);
+        phyBitrateApplied_ = phyBitrateTarget_;
+        return true;
+    }
+
+    /* Переключает RAW10/RAW12 для CSI и виртуального канала 0. Вызывать
+       до старта пайплайна (при остановленном захвате). */
+    bool setBits(uint8_t bits)
+    {
+        const uint32_t dataType = bits == 12 ? DCMIPP_DT_RAW12 : DCMIPP_DT_RAW10;
+        const uint32_t vcFormat = bits == 12 ? DCMIPP_CSI_DT_BPP12 : DCMIPP_CSI_DT_BPP10;
+
+        DCMIPP_CSI_PIPE_ConfTypeDef pipeConfig = {};
+        pipeConfig.DataTypeMode = DCMIPP_DTMODE_DTIDA;
+        pipeConfig.DataTypeIDA = dataType;
+        pipeConfig.DataTypeIDB = dataType;
+
+        RETURN_IF_FALSE(HAL_DCMIPP_CSI_PIPE_SetConfig(Handle, DCMIPP_PIPE0, &pipeConfig) ==
+                        HAL_OK);
+        RETURN_IF_FALSE(HAL_DCMIPP_CSI_PIPE_SetConfig(Handle, DCMIPP_PIPE1, &pipeConfig) ==
+                        HAL_OK);
+        RETURN_IF_FALSE(HAL_DCMIPP_CSI_SetVCConfig(Handle, DCMIPP_VIRTUAL_CHANNEL0, vcFormat) ==
+                        HAL_OK);
+        return true;
+    }
+
     bool start(uint32_t pipe, uint32_t channel, uint32_t addr, uint32_t mode)
     {
         RETURN_IF_TRUE((addr & 0xF) != 0);
@@ -72,6 +111,8 @@ class Csi {
     static inline volatile uint32_t pipe0Frame = 0;
     static inline volatile uint32_t pipe1Frame = 0;
     static inline volatile uint32_t pipe2Frame = 0;
+    static inline uint32_t phyBitrateTarget_ = 0;
+    static inline uint32_t phyBitrateApplied_ = DCMIPP_CSI_PHY_BT_1600;
 };
 
 using Csi1 = Csi<&hdcmipp>;

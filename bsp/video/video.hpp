@@ -18,11 +18,14 @@ class Video {
 
         const IspTypes::Out fmt =
             format == VideoFormat::Rgb565 ? IspTypes::Out::Rgb565 : IspTypes::Out::Yuv420;
-        const IspTypes::CropSize cs(0, res.cropStart, res.sensorWidth, res.cropHeight);
-        const IspTypes::DownSize ds(res.sensorWidth, res.cropHeight, res.width, res.height);
+        const IspTypes::CropSize cs(res.cropStartX, res.cropStartY, res.cropWidth,
+                                    res.cropHeight);
+        const IspTypes::DownSize ds(res.cropWidth, res.cropHeight, res.width, res.height);
         config_ = IspTypes::Config(config_, uint16_t(res.sensorWidth), uint16_t(res.sensorHeight),
                                    res.width, res.height, fmt, cs, ds);
 
+        RETURN_IF_FALSE(csi_.applyPhyBitrate());
+        RETURN_IF_FALSE(csi_.setBits(config_.bits));
         RETURN_IF_FALSE(pipe.config(config_));
         RETURN_IF_FALSE(pipe.enable());
         RETURN_IF_FALSE(configAddress(format));
@@ -32,6 +35,7 @@ class Video {
     }
 
     bool initCsi() { return csi_.init(); }
+    void setPhyBitrate(uint32_t bitrate) { csi_.setPhyBitrate(bitrate); }
     bool startCapture() { return start(DCMIPP_MODE_SNAPSHOT); }
     bool startStream() { return start(DCMIPP_MODE_CONTINUOUS); }
 
