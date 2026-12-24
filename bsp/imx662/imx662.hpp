@@ -27,7 +27,6 @@ class Imx662 : public Sensor {
 
   private:
     bool WriteTable(const imx662::Reg *regs, uint16_t n);
-    bool WriteReg(uint16_t reg, uint8_t val);
     bool ReadVmax(uint32_t &vmax);
 
     static constexpr uint16_t DefaultAddr = 0x34;
@@ -48,8 +47,8 @@ class Imx662 : public Sensor {
     static constexpr uint32_t GainMaxMdb = 72000; // 0..72 дБ, шаг 0.3 дБ
     static constexpr uint16_t GainMaxCode = 240;  // код усиления 0..240
 
-    static constexpr uint32_t FullLinkBitrateMbps = 720;
-    static constexpr uint32_t BinningLinkBitrateMbps = 594;
+    static constexpr uint32_t FullBitrateMbps = 720;
+    static constexpr uint32_t BinnBitrateMbps = 594;
 
     static constexpr uint32_t FullW = 1936;
     static constexpr uint32_t FullH = 1100;

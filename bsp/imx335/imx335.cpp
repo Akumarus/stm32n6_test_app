@@ -69,8 +69,6 @@ bool Imx335::SetMode(uint8_t mode, uint8_t bits)
     }
 
     HAL_Delay(20);
-
-    /* После смены режима восстанавливаем последние экспозицию и усиление */
     RETURN_IF_FALSE(SetExposure(lastExposureUs));
     RETURN_IF_FALSE(SetGain(lastGainMdb));
     return true;
@@ -85,8 +83,7 @@ uint32_t Imx335::ReadId()
 
 bool Imx335::SetStream(bool on)
 {
-    uint8_t data = on ? 0x00 : 0x01;
-    return sccb.Write(Addr, RegMode, &data);
+    return sccb.WriteReg(Addr, RegMode, on ? 0x00 : 0x01);
 }
 
 bool Imx335::SetExposure(uint32_t us)
@@ -100,13 +97,11 @@ bool Imx335::SetExposure(uint32_t us)
     RETURN_IF_TRUE(lines >= vmax); // защита от underflow
     uint32_t shr = vmax - lines;
     RETURN_IF_TRUE(shr < ShrMin);
-    uint8_t hold = 1;
-    RETURN_IF_FALSE(sccb.Write(Addr, RegHold, &hold, 1));
+    RETURN_IF_FALSE(sccb.WriteReg(Addr, RegHold, 1));
     uint8_t sb[3] = {uint8_t(shr), uint8_t(shr >> 8), uint8_t(shr >> 16)};
-    bool ok = sccb.Write(Addr, RegShr + 0, &sb[0], 1) && sccb.Write(Addr, RegShr + 1, &sb[1], 1) &&
-              sccb.Write(Addr, RegShr + 2, &sb[2], 1);
-    hold = 0;
-    RETURN_IF_FALSE(sccb.Write(Addr, RegHold, &hold, 1));
+    bool ok = sccb.WriteReg(Addr, RegShr + 0, sb[0]) && sccb.WriteReg(Addr, RegShr + 1, sb[1]) &&
+              sccb.WriteReg(Addr, RegShr + 2, sb[2]);
+    RETURN_IF_FALSE(sccb.WriteReg(Addr, RegHold, 0));
     RETURN_IF_FALSE(ok);
 
     lastExposureUs = us;
@@ -119,12 +114,9 @@ bool Imx335::SetGain(uint32_t mDb)
     uint8_t code = uint8_t(mDb / 300);
     CLAMP_VALUE(code, uint8_t(0), GainMaxCode);
 
-    uint8_t hold = 1;
-    RETURN_IF_FALSE(sccb.Write(Addr, RegHold, &hold, 1));
-    bool ok = sccb.Write(Addr, RegGain, &code, 1);
-
-    hold = 0;
-    RETURN_IF_FALSE(sccb.Write(Addr, RegHold, &hold, 1));
+    RETURN_IF_FALSE(sccb.WriteReg(Addr, RegHold, 1));
+    bool ok = sccb.WriteReg(Addr, RegGain, code);
+    RETURN_IF_FALSE(sccb.WriteReg(Addr, RegHold, 0));
     RETURN_IF_FALSE(ok);
 
     lastGainMdb = mDb;
@@ -133,8 +125,6 @@ bool Imx335::SetGain(uint32_t mDb)
 
 bool Imx335::SetExposureGain(uint32_t us, uint32_t mDb)
 {
-    /* Экспозиция и усиление в одном HOLD-окне, чтобы не было промежуточного
-       кадра с несогласованными настройками (важно для авто-экспозиции). */
     uint32_t lines = (uint32_t)(((uint64_t)us * linesPerMs + 500u) / 1000u);
 
     uint32_t vmax = 0;
@@ -147,15 +137,12 @@ bool Imx335::SetExposureGain(uint32_t us, uint32_t mDb)
     uint8_t code = uint8_t(mDb / 300);
     CLAMP_VALUE(code, uint8_t(0), GainMaxCode);
 
-    uint8_t hold = 1;
-    RETURN_IF_FALSE(sccb.Write(Addr, RegHold, &hold, 1));
+    RETURN_IF_FALSE(sccb.WriteReg(Addr, RegHold, 1));
 
     uint8_t sb[3] = {uint8_t(shr), uint8_t(shr >> 8), uint8_t(shr >> 16)};
-    bool ok = sccb.Write(Addr, RegShr + 0, &sb[0], 1) && sccb.Write(Addr, RegShr + 1, &sb[1], 1) &&
-              sccb.Write(Addr, RegShr + 2, &sb[2], 1) && sccb.Write(Addr, RegGain, &code, 1);
-
-    hold = 0;
-    RETURN_IF_FALSE(sccb.Write(Addr, RegHold, &hold, 1));
+    bool ok = sccb.WriteReg(Addr, RegShr + 0, sb[0]) && sccb.WriteReg(Addr, RegShr + 1, sb[1]) &&
+              sccb.WriteReg(Addr, RegShr + 2, sb[2]) && sccb.WriteReg(Addr, RegGain, code);
+    RETURN_IF_FALSE(sccb.WriteReg(Addr, RegHold, 0));
     RETURN_IF_FALSE(ok);
 
     lastExposureUs = us;
@@ -167,15 +154,14 @@ bool Imx335::WriteTable(const imx335::Reg *regs, uint16_t n)
 {
     RETURN_IF_NULL(regs);
     for (uint16_t i = 0; i < n; i++) {
-        uint8_t v = regs[i].val;
-        RETURN_IF_FALSE(sccb.Write(Addr, regs[i].addr, &v));
+        RETURN_IF_FALSE(sccb.WriteReg(Addr, regs[i].addr, regs[i].val));
     }
     return true;
 }
 
 bool Imx335::EnableTestPattern(uint8_t mode)
 {
-    RETURN_IF_FALSE(sccb.Write(Addr, 0x329E, &mode));
+    RETURN_IF_FALSE(sccb.WriteReg(Addr, 0x329E, mode));
     static constexpr imx335::Reg en[] = {
         {0x3148, 0x10}, {0x3280, 0x00}, {0x329C, 0x01}, {0x32A0, 0x11},
         {0x3302, 0x00}, {0x3303, 0x00}, {0x336C, 0x00},

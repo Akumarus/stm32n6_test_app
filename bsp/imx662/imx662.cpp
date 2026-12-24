@@ -2,15 +2,13 @@
 
 uint32_t Imx662::LinkBitrateMbps() const
 {
-    return currentMode ? BinningLinkBitrateMbps : FullLinkBitrateMbps;
+    return currentMode ? BinnBitrateMbps : FullBitrateMbps;
 }
 
 SensorModeGeometry Imx662::ModeGeometry(uint8_t sensorMode) const
 {
     return sensorMode ? BinnGeometry : FullGeometry;
 }
-
-namespace {
 
 constexpr uint16_t SlaveAddresses[] = {0x34, 0x20, 0x6C, 0x6E};
 
@@ -20,8 +18,6 @@ bool ReadBlkLevel(ISccb &sccb, uint16_t addr, uint8_t &blk, uint8_t &blkMsb)
     RETURN_IF_FALSE(sccb.Read(addr, 0x30DD, &blkMsb));
     return blk == 0x32 && (blkMsb == 0x40 || blkMsb == 0x00);
 }
-
-} // namespace
 
 bool Imx662::Probe(ISccb &sccb, uint16_t &addr)
 {
@@ -40,11 +36,6 @@ bool Imx662::Init()
     return SetMode(0, 10);
 }
 
-bool Imx662::WriteReg(uint16_t reg, uint8_t val)
-{
-    return sccb.Write(addr_, reg, &val, 1);
-}
-
 bool Imx662::ReadVmax(uint32_t &vmax)
 {
     uint8_t vb[3];
@@ -60,16 +51,16 @@ bool Imx662::SetMode(uint8_t mode, uint8_t bits)
     RETURN_IF_TRUE(mode > 1);
     RETURN_IF_TRUE(bits != 10 && bits != 12);
 
-    RETURN_IF_FALSE(WriteReg(RegMode, 0x01));
+    RETURN_IF_FALSE(sccb.WriteReg(addr_, RegMode, 0x01));
     HAL_Delay(30);
-    RETURN_IF_FALSE(WriteReg(RegXmsta, 0x01));
+    RETURN_IF_FALSE(sccb.WriteReg(addr_, RegXmsta, 0x01));
 
     RETURN_IF_FALSE(WriteTable(imx662::Common, sizeof(imx662::Common) / sizeof(imx662::Common[0])));
 
     if (mode != 0) {
         RETURN_IF_FALSE(
             WriteTable(imx662::Binning, sizeof(imx662::Binning) / sizeof(imx662::Binning[0])));
-        RETURN_IF_FALSE(WriteReg(RegMDBIT, bits == 12 ? 0x01 : 0x00));
+        RETURN_IF_FALSE(sccb.WriteReg(addr_, RegMDBIT, bits == 12 ? 0x01 : 0x00));
         currentMode = 1;
     } else {
         if (bits == 12) {
@@ -97,15 +88,15 @@ uint32_t Imx662::ReadId()
 bool Imx662::SetStream(bool on)
 {
     if (on) {
-        RETURN_IF_FALSE(WriteReg(RegMode, 0x00));
+        RETURN_IF_FALSE(sccb.WriteReg(addr_, RegMode, 0x00));
         HAL_Delay(30);
-        RETURN_IF_FALSE(WriteReg(RegXmsta, 0x00));
+        RETURN_IF_FALSE(sccb.WriteReg(addr_, RegXmsta, 0x00));
         return true;
     }
 
-    RETURN_IF_FALSE(WriteReg(RegMode, 0x01));
+    RETURN_IF_FALSE(sccb.WriteReg(addr_, RegMode, 0x01));
     HAL_Delay(30);
-    RETURN_IF_FALSE(WriteReg(RegXmsta, 0x01));
+    RETURN_IF_FALSE(sccb.WriteReg(addr_, RegXmsta, 0x01));
     return true;
 }
 
@@ -123,11 +114,11 @@ bool Imx662::SetExposure(uint32_t us)
     uint32_t shr = (vmax - lines) & ~1u; // SHR0 должен быть кратен 2
     RETURN_IF_TRUE(shr < ShrMin);
 
-    RETURN_IF_FALSE(WriteReg(RegHold, 1));
+    RETURN_IF_FALSE(sccb.WriteReg(addr_, RegHold, 1));
     uint8_t sb[3] = {uint8_t(shr), uint8_t(shr >> 8), uint8_t(shr >> 16)};
-    bool ok = sccb.Write(addr_, RegShr + 0, &sb[0], 1) &&
-              sccb.Write(addr_, RegShr + 1, &sb[1], 1) && sccb.Write(addr_, RegShr + 2, &sb[2], 1);
-    RETURN_IF_FALSE(WriteReg(RegHold, 0));
+    bool ok = sccb.WriteReg(addr_, RegShr + 0, sb[0]) && sccb.WriteReg(addr_, RegShr + 1, sb[1]) &&
+              sccb.WriteReg(addr_, RegShr + 2, sb[2]);
+    RETURN_IF_FALSE(sccb.WriteReg(addr_, RegHold, 0));
     RETURN_IF_FALSE(ok);
 
     lastExposureUs = us;
@@ -140,11 +131,10 @@ bool Imx662::SetGain(uint32_t mDb)
     uint16_t code = uint16_t(mDb / 300u);
     CLAMP_VALUE(code, uint16_t(0), GainMaxCode);
 
-    RETURN_IF_FALSE(WriteReg(RegHold, 1));
+    RETURN_IF_FALSE(sccb.WriteReg(addr_, RegHold, 1));
     uint8_t gb[2] = {uint8_t(code), uint8_t((code >> 8) & 0x07u)};
-    bool ok =
-        sccb.Write(addr_, RegGain + 0, &gb[0], 1) && sccb.Write(addr_, RegGain + 1, &gb[1], 1);
-    RETURN_IF_FALSE(WriteReg(RegHold, 0));
+    bool ok = sccb.WriteReg(addr_, RegGain + 0, gb[0]) && sccb.WriteReg(addr_, RegGain + 1, gb[1]);
+    RETURN_IF_FALSE(sccb.WriteReg(addr_, RegHold, 0));
     RETURN_IF_FALSE(ok);
 
     lastGainMdb = mDb;
@@ -169,15 +159,14 @@ bool Imx662::SetExposureGain(uint32_t us, uint32_t mDb)
     uint16_t code = uint16_t(mDb / 300u);
     CLAMP_VALUE(code, uint16_t(0), GainMaxCode);
 
-    RETURN_IF_FALSE(WriteReg(RegHold, 1));
+    RETURN_IF_FALSE(sccb.WriteReg(addr_, RegHold, 1));
 
     uint8_t sb[3] = {uint8_t(shr), uint8_t(shr >> 8), uint8_t(shr >> 16)};
     uint8_t gb[2] = {uint8_t(code), uint8_t((code >> 8) & 0x07u)};
-    bool ok =
-        sccb.Write(addr_, RegShr + 0, &sb[0], 1) && sccb.Write(addr_, RegShr + 1, &sb[1], 1) &&
-        sccb.Write(addr_, RegShr + 2, &sb[2], 1) && sccb.Write(addr_, RegGain + 0, &gb[0], 1) &&
-        sccb.Write(addr_, RegGain + 1, &gb[1], 1);
-    RETURN_IF_FALSE(WriteReg(RegHold, 0));
+    bool ok = sccb.WriteReg(addr_, RegShr + 0, sb[0]) && sccb.WriteReg(addr_, RegShr + 1, sb[1]) &&
+              sccb.WriteReg(addr_, RegShr + 2, sb[2]) && sccb.WriteReg(addr_, RegGain + 0, gb[0]) &&
+              sccb.WriteReg(addr_, RegGain + 1, gb[1]);
+    RETURN_IF_FALSE(sccb.WriteReg(addr_, RegHold, 0));
     RETURN_IF_FALSE(ok);
 
     lastExposureUs = us;
@@ -189,7 +178,7 @@ bool Imx662::WriteTable(const imx662::Reg *regs, uint16_t n)
 {
     RETURN_IF_NULL(regs);
     for (uint16_t i = 0; i < n; i++) {
-        RETURN_IF_FALSE(WriteReg(regs[i].addr, regs[i].val));
+        RETURN_IF_FALSE(sccb.WriteReg(addr_, regs[i].addr, regs[i].val));
     }
     return true;
 }
