@@ -150,6 +150,20 @@ bool Imx335::SetExposureGain(uint32_t us, uint32_t mDb)
     return true;
 }
 
+bool Imx335::SetHdr(bool on)
+{
+    RETURN_IF_TRUE(on);
+    return true;
+}
+
+bool Imx335::SetHdrExposure(uint32_t longUs, uint32_t shortUs)
+{
+    (void)longUs;
+    (void)shortUs;
+    RETURN_IF_FALSE(HdrSupported());
+    return true;
+}
+
 bool Imx335::WriteTable(const imx335::Reg *regs, uint16_t n)
 {
     RETURN_IF_NULL(regs);

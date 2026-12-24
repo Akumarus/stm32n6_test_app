@@ -8,9 +8,6 @@ bool Display::Init()
     uint8_t *const videoBuffer = FrameBuffer();
 
     memset(videoBuffer, 0, VideoFrameBytes);
-    memset(HdrLongBuffer(), 0, VideoFrameBytes);
-    memset(HdrCombineBuffer(0), 0, VideoFrameBytes);
-    memset(HdrCombineBuffer(1), 0, VideoFrameBytes);
     for (uint32_t index = 0; index < OverlayBufferCount; ++index)
         memset(OverlayBuffer(index), 0, OverlayBytes);
 
@@ -64,12 +61,12 @@ bool Display::ShowVideoBuffer(void *buffer)
     return true;
 }
 
-uint8_t *Display::HdrLongBuffer()
+uint8_t *Display::HdrCaptureBuffer(uint32_t index)
 {
-    return reinterpret_cast<uint8_t *>(HdrLongBufferAddress);
+    return reinterpret_cast<uint8_t *>(HdrCaptureAddress[index % 2u]);
 }
 
-uint8_t *Display::HdrCombineBuffer(uint32_t index)
+uint8_t *Display::HdrOutputBuffer(uint32_t index)
 {
-    return reinterpret_cast<uint8_t *>(HdrCombineBufferAddress[index % 2u]);
+    return reinterpret_cast<uint8_t *>(HdrOutputAddress[index % 2u]);
 }

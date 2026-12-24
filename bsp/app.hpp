@@ -54,22 +54,37 @@ class App {
     bool displayGamma = false;
     uint32_t lastClipMs = 0;
 
-    /* Софт-HDR: две экспозиции и объединение в RGB565. */
+    /* Аппаратный HDR (IMX662 Clear HDR): VC0/VC1 в два буфера и слияние. */
     bool hdrActive = false;
-    uint8_t hdrPhase = 0; /* 0 = long wait, 1 = short wait */
+    bool hdrFramePending = false;
     uint8_t hdrTarget = 0;
-    uint32_t hdrLongUs = 20000;
-    uint32_t hdrShortUs = 10000;
-    uint32_t hdrDeadlineMs = 0;
+    uint32_t hdrLastSeq = 0;
+    uint32_t hdrFpsSeq = 0;
+    uint32_t hdrMergedFrames = 0;
+    uint32_t hdrMergeMs = 0;
+    uint32_t hdrEncodeMs = 0;
+    uint32_t hdrDmaMs = 0;
+    uint32_t hdrCpuMs = 0;
+    uint32_t appliedHdrLongUs = 0;
+    uint32_t appliedHdrShortUs = 0;
+    uint32_t hdrLongHist[64] = {};
+    uint32_t hdrShortHist[64] = {};
+    uint32_t hdrHistSamples = 0;
+    uint32_t hdrAutoLastMs = 0;
+    bool hdrAutoWas = false;
+    const uint8_t *hdrFrameBuffer = nullptr;
 
+    void ApplyPipeline();
     void HandleConfiguration();
     void HandleBlackLevelCalibration();
     void HandleBadPixelStatus();
     void HandleVideoFrame();
+    void EncodeHdrFrame(const uint8_t *buffer);
+    void MergeHdrFrame();
     void HandleAuto(uint32_t now);
     void HandleHdr(uint32_t now);
+    void HandleHdrAuto(uint32_t now);
+    void ResetHdrStats();
     void HandleClipWarn(uint32_t now);
     void HandleDisplayGamma();
-    void StopHdr();
-    void StartHdr(uint32_t now);
 };

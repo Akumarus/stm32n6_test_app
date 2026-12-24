@@ -31,7 +31,8 @@ void FitCrop(uint32_t activeW, uint32_t activeH, uint32_t outW, uint32_t outH,
 
 } // namespace
 
-OutputResolution ResolveIspOutput(uint8_t outputMode, const SensorModeGeometry &geometry)
+OutputResolution ResolveIspOutputForSize(uint32_t width, uint32_t height,
+                                         const SensorModeGeometry &geometry)
 {
     OutputResolution res{};
     res.sensorWidth = geometry.width;
@@ -40,29 +41,26 @@ OutputResolution ResolveIspOutput(uint8_t outputMode, const SensorModeGeometry &
     res.activeStartY = 0;
     res.activeWidth = geometry.width;
     res.activeHeight = geometry.height;
-
-    switch (outputMode) {
-        case 3:
-            res.width = 2560;
-            res.height = 1440;
-            break;
-        case 2:
-            res.width = 1920;
-            res.height = 1080;
-            break;
-        case 1:
-            res.width = 1280;
-            res.height = 720;
-            break;
-        default:
-            res.width = 640;
-            res.height = 480;
-            break;
-    }
+    res.width = width;
+    res.height = height;
 
     FitCrop(res.activeWidth, res.activeHeight, res.width, res.height, res.cropWidth,
             res.cropHeight);
     res.cropStartX = (res.activeStartX + (res.activeWidth - res.cropWidth) / 2u) & ~1u;
     res.cropStartY = (res.activeStartY + (res.activeHeight - res.cropHeight) / 2u) & ~1u;
     return res;
+}
+
+OutputResolution ResolveIspOutput(uint8_t outputMode, const SensorModeGeometry &geometry)
+{
+    switch (outputMode) {
+        case 3:
+            return ResolveIspOutputForSize(2560, 1440, geometry);
+        case 2:
+            return ResolveIspOutputForSize(1920, 1080, geometry);
+        case 1:
+            return ResolveIspOutputForSize(1280, 720, geometry);
+        default:
+            return ResolveIspOutputForSize(640, 480, geometry);
+    }
 }

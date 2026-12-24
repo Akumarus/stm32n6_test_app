@@ -18,6 +18,9 @@ class Imx662 : public Sensor {
     bool SetExposure(uint32_t us) override;
     bool SetGain(uint32_t mDb) override;
     bool SetExposureGain(uint32_t us, uint32_t mDb) override;
+    bool SetHdr(bool on) override;
+    bool SetHdrExposure(uint32_t longUs, uint32_t shortUs) override;
+    bool HdrSupported() const override { return true; }
 
     uint32_t GainMdb() const override { return lastGainMdb; }
     const char *Name() const override { return "IMX662"; }
@@ -37,13 +40,17 @@ class Imx662 : public Sensor {
     static constexpr uint16_t RegXmsta = 0x3002;
     static constexpr uint16_t RegVmax = 0x3028;
     static constexpr uint16_t RegShr = 0x3050;
+    static constexpr uint16_t RegShr1 = 0x3054;
+    static constexpr uint16_t RegRhs1 = 0x3060;
     static constexpr uint16_t RegGain = 0x3070;
     static constexpr uint16_t RegMDBIT = 0x3023;
     static constexpr uint16_t RegAdbit = 0x3022;
 
     static constexpr uint32_t LinesPerMsNum = 3;
     static constexpr uint32_t LinesPerMsDen = 80; // 3/80 строки на мкс
-    static constexpr uint32_t ShrMin = 4;         // SHR0 >= 4 (RM)
+    static constexpr uint32_t ShrMin = 4;      // SHR0 >= 4 (RM)
+    static constexpr uint32_t DolShrMin = 5;   // Минимум SHR1 в DOL (Clear HDR AppNote)
+    static constexpr uint32_t DolRhs1 = 81;    // RHS1 для DOL 2 frame VC (2 lane)
     static constexpr uint32_t GainMaxMdb = 72000; // 0..72 дБ, шаг 0.3 дБ
     static constexpr uint16_t GainMaxCode = 240;  // код усиления 0..240
 
@@ -62,6 +69,9 @@ class Imx662 : public Sensor {
     uint32_t lastGainMdb = 0;
     uint8_t currentMode = 0;
     uint8_t bitDepth = 10;
+    bool hdr_ = false;
+    uint32_t hdrLongUs_ = 20000;
+    uint32_t hdrShortUs_ = 2000;
     uint16_t addr_ = DefaultAddr;
 
     ISccb &sccb;

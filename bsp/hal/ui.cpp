@@ -15,7 +15,7 @@ constexpr int32_t MenuTabHitPadding = 8;
 constexpr int32_t MenuAnimIntervalMs = 22;
 constexpr int32_t MenuAnimStepPx = 20;
 constexpr uint32_t OverlayClearWidth = MenuWidth + 120; /* меню + язычок */
-constexpr uint32_t StatusClearWidth = 260;              /* статус справа сверху */
+constexpr uint32_t StatusClearWidth = 420;              /* статус справа сверху */
 constexpr uint32_t StatusClearHeight = 32;
 
 constexpr uint32_t ColorPanel = 0xFF1E1E1E;
@@ -36,6 +36,10 @@ enum ItemId : uint8_t {
     ITEM_OUTPUT,
     ITEM_BIT_DEPTH,
     ITEM_VIDEO_FORMAT,
+    ITEM_HDR,
+    ITEM_HDR_AUTO,
+    ITEM_HDR_LONG,
+    ITEM_HDR_SHORT,
 
     ITEM_HEADER_EXPOSURE,
     ITEM_AE_AUTO,
@@ -108,6 +112,10 @@ const ItemDef Items[] = {
     {ItemKind::Choice, ITEM_OUTPUT, "Output", 0, 3, OutputOptions, 4},
     {ItemKind::Choice, ITEM_BIT_DEPTH, "Bits", 0, 1, BitOptions, 2},
     {ItemKind::Choice, ITEM_VIDEO_FORMAT, "Format", 0, 1, FormatOptions, 2},
+    {ItemKind::Toggle, ITEM_HDR, "HDR (HW)", 0, 1, nullptr, 0},
+    {ItemKind::Toggle, ITEM_HDR_AUTO, "HDR Auto", 0, 1, nullptr, 0},
+    {ItemKind::CompactSlider, ITEM_HDR_LONG, "HDR Long", 100, 33000, nullptr, 0},
+    {ItemKind::CompactSlider, ITEM_HDR_SHORT, "HDR Short", 10, 2000, nullptr, 0},
 
     {ItemKind::Header, ITEM_HEADER_EXPOSURE, "EXPOSURE / GAIN", 0, 0, nullptr, 0},
     {ItemKind::Toggle, ITEM_AE_AUTO, "Auto AE", 0, 1, nullptr, 0},
@@ -185,6 +193,11 @@ int32_t menuOffset_ = 0;
 uint32_t menuAnimLastMs_ = 0;
 int32_t drawOffsetX_ = 0;
 char sensorName_[16] = "NO CAMERA";
+bool hdrSupported_ = false;
+uint32_t hdrMergeMs_ = 0;
+uint32_t hdrEncodeMs_ = 0;
+uint32_t hdrDmaMs_ = 0;
+uint32_t hdrCpuMs_ = 0;
 
 struct Rect
 {
@@ -212,6 +225,16 @@ int16_t dragStartY_ = 0;
 int32_t dragStartScroll_ = 0;
 bool touchPressed_ = false;
 uint32_t lastTouchPollMs_ = 0;
+
+bool IsHdrItem(ItemId id)
+{
+    return id == ITEM_HDR || id == ITEM_HDR_AUTO || id == ITEM_HDR_LONG || id == ITEM_HDR_SHORT;
+}
+
+bool IsItemVisible(ItemId id)
+{
+    return hdrSupported_ || !IsHdrItem(id);
+}
 
 void RenderMenu();
 
@@ -268,6 +291,10 @@ int32_t DefValue(ItemId id)
         case ITEM_OUTPUT: return state.outputMode;
         case ITEM_BIT_DEPTH: return state.bitDepth == 12 ? 1 : 0;
         case ITEM_VIDEO_FORMAT: return state.videoFormat;
+        case ITEM_HDR: return state.hdr ? 1 : 0;
+        case ITEM_HDR_AUTO: return state.hdrAuto ? 1 : 0;
+        case ITEM_HDR_LONG: return int32_t(state.hdrLongUs);
+        case ITEM_HDR_SHORT: return int32_t(state.hdrShortUs);
         case ITEM_AE_AUTO: return state.aeAuto ? 1 : 0;
         case ITEM_EXPOSURE: return int32_t(state.exposureUs);
         case ITEM_GAIN: return int32_t(state.gainCode);
@@ -445,6 +472,40 @@ void SetItemRaw(ItemId id, int32_t value)
                 return;
             state.videoFormat = uint8_t(value);
             break;
+        case ITEM_HDR:
+            if (!hdrSupported_)
+                return;
+            state.hdr = value != 0;
+            ApplyValue(id);
+            return;
+        case ITEM_HDR_AUTO:
+            if (!hdrSupported_)
+                return;
+            state.hdrAuto = value != 0;
+            ApplyValue(id);
+            return;
+        case ITEM_HDR_LONG:
+            if (!hdrSupported_)
+                return;
+            CLAMP_VALUE(value, 100, 33000);
+            if (uint32_t(value) < state.hdrShortUs)
+                value = int32_t(state.hdrShortUs);
+            if (state.hdrLongUs == uint32_t(value))
+                return;
+            state.hdrLongUs = uint32_t(value);
+            ApplyValue(id);
+            return;
+        case ITEM_HDR_SHORT:
+            if (!hdrSupported_)
+                return;
+            CLAMP_VALUE(value, 10, 2000);
+            if (uint32_t(value) > state.hdrLongUs)
+                value = int32_t(state.hdrLongUs);
+            if (state.hdrShortUs == uint32_t(value))
+                return;
+            state.hdrShortUs = uint32_t(value);
+            ApplyValue(id);
+            return;
         case ITEM_AE_AUTO:
             state.aeAuto = value != 0;
             if (state.aeAuto)
@@ -655,6 +716,14 @@ void FormatItemValue(const ItemDef &def, char *out)
             strcpy(out, PresetOptions[idx]);
             return;
         }
+        case ITEM_HDR_LONG:
+            FormatUnsigned(out, state.hdrLongUs);
+            strcat(out, " us");
+            return;
+        case ITEM_HDR_SHORT:
+            FormatUnsigned(out, state.hdrShortUs);
+            strcat(out, " us");
+            return;
         case ITEM_BPR_STRENGTH:
             FormatUnsigned(out, state.bprStrength);
             return;
@@ -1002,8 +1071,13 @@ void RenderMenu()
 
     if (menuOffset_ < int32_t(MenuWidth)) {
         int32_t total = 0;
-        for (const auto &def : Items)
-            total += HeightFor(def.kind);
+        for (uint32_t i = 0; i < ItemCount; ++i) {
+            if (!IsItemVisible(Items[i].id)) {
+                layouts_[i] = {};
+                continue;
+            }
+            total += HeightFor(Items[i].kind);
+        }
         totalHeight_ = total;
 
         const int32_t maxScroll = totalHeight_ > int32_t(Display::Height)
@@ -1019,6 +1093,10 @@ void RenderMenu()
 
         int32_t y = -scrollY_;
         for (uint32_t i = 0; i < ItemCount; ++i) {
+            if (!IsItemVisible(Items[i].id)) {
+                layouts_[i] = {};
+                continue;
+            }
             const uint8_t h = HeightFor(Items[i].kind);
             RenderItem(fb, Items[i], y, h, i);
             y += h;
@@ -1047,6 +1125,16 @@ void RenderMenu()
     strcpy(statusText, sensorName_);
     strcat(statusText, "  FPS ");
     FormatUnsigned(statusText + strlen(statusText), displayFps_);
+    if (state.hdr) {
+        strcat(statusText, "/");
+        FormatUnsigned(statusText + strlen(statusText), sensorFps_);
+        strcat(statusText, " M");
+        FormatUnsigned(statusText + strlen(statusText), hdrMergeMs_);
+        strcat(statusText, " D");
+        FormatUnsigned(statusText + strlen(statusText), hdrDmaMs_);
+        strcat(statusText, " C");
+        FormatUnsigned(statusText + strlen(statusText), hdrCpuMs_);
+    }
     const int32_t statusW = TextWidth(statusText, 2);
     const int32_t statusX = int32_t(Display::Width) - statusW - 8;
     const int32_t statusY = 8;
@@ -1146,6 +1234,15 @@ void Ui::SetAutoExposure(uint32_t exposureUs, uint32_t gainCode)
     RenderMenu();
 }
 
+void Ui::SetAutoHdrExposure(uint32_t longUs, uint32_t shortUs)
+{
+    if (state.hdrLongUs == longUs && state.hdrShortUs == shortUs)
+        return;
+    state.hdrLongUs = longUs;
+    state.hdrShortUs = shortUs;
+    RenderMenu();
+}
+
 void Ui::SetAutoWhiteBalance(uint32_t rMilli, uint32_t bMilli)
 {
     if (state.wbR == rMilli && state.wbB == bMilli)
@@ -1188,6 +1285,26 @@ void Ui::SetSensorName(const char *name)
         sensorName_[sizeof(sensorName_) - 1] = '\0';
     }
     RenderMenu();
+}
+
+void Ui::SetHdrSupported(bool supported)
+{
+    hdrSupported_ = supported;
+    if (!hdrSupported_)
+        state.hdr = false;
+    RenderMenu();
+}
+
+void Ui::SetHdrTiming(uint32_t mergeMs, uint32_t encodeMs)
+{
+    hdrMergeMs_ = mergeMs;
+    hdrEncodeMs_ = encodeMs;
+}
+
+void Ui::SetHdrDetailTiming(uint32_t dmaMs, uint32_t cpuMs)
+{
+    hdrDmaMs_ = dmaMs;
+    hdrCpuMs_ = cpuMs;
 }
 
 void Ui::SetBadPixelStatus(uint8_t flags, uint8_t strength, uint16_t badcnt)

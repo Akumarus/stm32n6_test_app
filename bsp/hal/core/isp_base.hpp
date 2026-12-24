@@ -36,6 +36,10 @@ struct OutputResolution
 /* Подбирает кроп и размеры выходного кадра под выбранный режим ISP. */
 OutputResolution ResolveIspOutput(uint8_t outputMode, const SensorModeGeometry &geometry);
 
+/* Подбирает кроп под произвольный выходной размер (например, для HDR). */
+OutputResolution ResolveIspOutputForSize(uint32_t width, uint32_t height,
+                                         const SensorModeGeometry &geometry);
+
 template <class Derived>
 class IspBase : public IspTypes {
   public:

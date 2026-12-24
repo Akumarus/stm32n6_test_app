@@ -35,6 +35,13 @@ OutputResolution Cam::resolveOutput(uint8_t outputMode, uint8_t sensorMode) cons
                : OutputResolution{};
 }
 
+OutputResolution Cam::resolveOutputSize(uint32_t width, uint32_t height, uint8_t sensorMode) const
+{
+    return sensor_ != nullptr
+               ? ResolveIspOutputForSize(width, height, sensor_->ModeGeometry(sensorMode))
+               : OutputResolution{};
+}
+
 bool Cam::init(const OutputResolution &res, VideoFormat format, uint32_t bufferAddr)
 {
     RETURN_IF_FALSE(probe());
@@ -51,12 +58,33 @@ bool Cam::configure(const OutputResolution &res, VideoFormat format)
     return true;
 }
 
+bool Cam::configureHdr(const OutputResolution &res, VideoFormat format, uint32_t buffer0,
+                       uint32_t buffer1)
+{
+    RETURN_IF_FALSE(video_.initHdr(res, format, buffer0, buffer1));
+    return true;
+}
+
 bool Cam::setMode(uint8_t mode, uint8_t bits)
 {
     RETURN_IF_NULL(sensor_);
     video_.config().bits = bits;
     RETURN_IF_FALSE(sensor_->SetMode(mode, bits));
     video_.setPhyBitrate(sensor_->LinkBitrateMbps());
+    return true;
+}
+
+bool Cam::setHdr(bool on)
+{
+    RETURN_IF_NULL(sensor_);
+    RETURN_IF_FALSE(sensor_->SetHdr(on));
+    return true;
+}
+
+bool Cam::setHdrExposure(uint32_t longUs, uint32_t shortUs)
+{
+    RETURN_IF_NULL(sensor_);
+    RETURN_IF_FALSE(sensor_->SetHdrExposure(longUs, shortUs));
     return true;
 }
 
@@ -88,6 +116,14 @@ bool Cam::startCapture()
     RETURN_IF_NULL(sensor_);
     RETURN_IF_FALSE(sensor_->SetStream(true));
     RETURN_IF_FALSE(video_.startCapture());
+    return true;
+}
+
+bool Cam::startHdrCapture()
+{
+    RETURN_IF_NULL(sensor_);
+    RETURN_IF_FALSE(sensor_->SetStream(true));
+    RETURN_IF_FALSE(video_.startHdrCapture());
     return true;
 }
 

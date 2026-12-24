@@ -60,20 +60,36 @@ bool Imx662::SetMode(uint8_t mode, uint8_t bits)
     if (mode != 0) {
         RETURN_IF_FALSE(
             WriteTable(imx662::Binning, sizeof(imx662::Binning) / sizeof(imx662::Binning[0])));
-        RETURN_IF_FALSE(sccb.WriteReg(addr_, RegMDBIT, bits == 12 ? 0x01 : 0x00));
+        if (!hdr_)
+            RETURN_IF_FALSE(sccb.WriteReg(addr_, RegMDBIT, bits == 12 ? 0x01 : 0x00));
         currentMode = 1;
     } else {
-        if (bits == 12) {
+        if (!hdr_ && bits == 12) {
             RETURN_IF_FALSE(WriteTable(imx662::AllPixel12,
                                        sizeof(imx662::AllPixel12) / sizeof(imx662::AllPixel12[0])));
         }
         currentMode = 0;
     }
 
+    if (hdr_) {
+        RETURN_IF_FALSE(WriteTable(imx662::Dol2Frame,
+                                   sizeof(imx662::Dol2Frame) / sizeof(imx662::Dol2Frame[0])));
+        if (bits == 12) {
+            RETURN_IF_FALSE(WriteTable(imx662::AllPixel12,
+                                       sizeof(imx662::AllPixel12) / sizeof(imx662::AllPixel12[0])));
+        } else if (mode != 0) {
+            RETURN_IF_FALSE(sccb.WriteReg(addr_, RegMDBIT, 0x00));
+        }
+    }
+
     bitDepth = bits;
     HAL_Delay(10);
 
-    RETURN_IF_FALSE(SetExposure(lastExposureUs));
+    if (hdr_) {
+        RETURN_IF_FALSE(SetHdrExposure(hdrLongUs_, hdrShortUs_));
+    } else {
+        RETURN_IF_FALSE(SetExposure(lastExposureUs));
+    }
     RETURN_IF_FALSE(SetGain(lastGainMdb));
     return true;
 }
@@ -83,6 +99,64 @@ uint32_t Imx662::ReadId()
     uint8_t data = 0xFF;
     sccb.Read(addr_, RegBlkLevel, &data);
     return data;
+}
+
+bool Imx662::SetHdr(bool on)
+{
+    hdr_ = on;
+    return true;
+}
+
+bool Imx662::SetHdrExposure(uint32_t longUs, uint32_t shortUs)
+{
+    RETURN_IF_ZERO(longUs);
+    RETURN_IF_ZERO(shortUs);
+
+    uint32_t vmax = 0;
+    RETURN_IF_FALSE(ReadVmax(vmax));
+
+    const uint32_t periodLines = vmax * 2u;
+    uint32_t longLines =
+        (uint32_t)(((uint64_t)longUs * LinesPerMsNum + LinesPerMsDen / 2u) / LinesPerMsDen);
+    if (longLines < 1)
+        longLines = 1;
+    const uint32_t maxLongLines =
+        periodLines > DolShrMin ? periodLines - DolShrMin : 1u;
+    if (longLines > maxLongLines)
+        longLines = maxLongLines;
+    uint32_t shr0 = (periodLines - longLines) & ~1u;
+    if (shr0 < DolShrMin)
+        shr0 = DolShrMin;
+
+    uint32_t shortLines =
+        (uint32_t)(((uint64_t)shortUs * LinesPerMsNum + LinesPerMsDen / 2u) / LinesPerMsDen);
+    if (shortLines < 1)
+        shortLines = 1;
+    const uint32_t maxShortLines = DolRhs1 > DolShrMin ? DolRhs1 - DolShrMin : 1u;
+    if (shortLines > maxShortLines)
+        shortLines = maxShortLines;
+    const uint32_t shr1 = DolRhs1 - shortLines;
+
+    const uint8_t sb0[3] = {uint8_t(shr0), uint8_t(shr0 >> 8), uint8_t(shr0 >> 16)};
+    const uint8_t sb1[3] = {uint8_t(shr1), uint8_t(shr1 >> 8), uint8_t(shr1 >> 16)};
+    const uint8_t rb1[3] = {uint8_t(DolRhs1), uint8_t(DolRhs1 >> 8), uint8_t(DolRhs1 >> 16)};
+
+    RETURN_IF_FALSE(sccb.WriteReg(addr_, RegHold, 1));
+    bool ok = sccb.WriteReg(addr_, RegShr + 0, sb0[0]) &&
+              sccb.WriteReg(addr_, RegShr + 1, sb0[1]) &&
+              sccb.WriteReg(addr_, RegShr + 2, sb0[2]) &&
+              sccb.WriteReg(addr_, RegShr1 + 0, sb1[0]) &&
+              sccb.WriteReg(addr_, RegShr1 + 1, sb1[1]) &&
+              sccb.WriteReg(addr_, RegShr1 + 2, sb1[2]) &&
+              sccb.WriteReg(addr_, RegRhs1 + 0, rb1[0]) &&
+              sccb.WriteReg(addr_, RegRhs1 + 1, rb1[1]) &&
+              sccb.WriteReg(addr_, RegRhs1 + 2, rb1[2]);
+    RETURN_IF_FALSE(sccb.WriteReg(addr_, RegHold, 0));
+    RETURN_IF_FALSE(ok);
+
+    hdrLongUs_ = longUs;
+    hdrShortUs_ = shortUs;
+    return true;
 }
 
 bool Imx662::SetStream(bool on)
@@ -102,6 +176,8 @@ bool Imx662::SetStream(bool on)
 
 bool Imx662::SetExposure(uint32_t us)
 {
+    if (hdr_)
+        return true;
     uint32_t lines =
         (uint32_t)(((uint64_t)us * LinesPerMsNum + LinesPerMsDen / 2u) / LinesPerMsDen);
     if (lines < 1)
@@ -143,6 +219,10 @@ bool Imx662::SetGain(uint32_t mDb)
 
 bool Imx662::SetExposureGain(uint32_t us, uint32_t mDb)
 {
+    if (hdr_) {
+        (void)us;
+        return SetGain(mDb);
+    }
     uint32_t lines =
         (uint32_t)(((uint64_t)us * LinesPerMsNum + LinesPerMsDen / 2u) / LinesPerMsDen);
     if (lines < 1)

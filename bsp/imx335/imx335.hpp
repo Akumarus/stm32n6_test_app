@@ -18,6 +18,9 @@ class Imx335 : public Sensor {
     bool SetExposure(uint32_t us) override;
     bool SetGain(uint32_t mDb) override;
     bool SetExposureGain(uint32_t us, uint32_t mDb) override; // одним HOLD-окном
+    bool SetHdr(bool on) override;
+    bool SetHdrExposure(uint32_t longUs, uint32_t shortUs) override;
+    bool HdrSupported() const override { return false; }
     bool EnableTestPattern(uint8_t mode);
 
     uint32_t GainMdb() const override { return lastGainMdb; }

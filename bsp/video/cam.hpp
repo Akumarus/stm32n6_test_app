@@ -17,9 +17,13 @@ class Cam {
     bool probe();
     bool init(const OutputResolution &res, VideoFormat format, uint32_t bufferAddr = 0x90000000u);
     bool configure(const OutputResolution &res, VideoFormat format);
+    bool configureHdr(const OutputResolution &res, VideoFormat format, uint32_t buffer0,
+                      uint32_t buffer1);
 
     OutputResolution resolveOutput(uint8_t outputMode, uint8_t sensorMode) const;
+    OutputResolution resolveOutputSize(uint32_t width, uint32_t height, uint8_t sensorMode) const;
     const char *sensorName() const { return sensor_ != nullptr ? sensor_->Name() : "NO CAMERA"; }
+    bool hdrSupported() const { return sensor_ != nullptr && sensor_->HdrSupported(); }
 
     IspTypes::Config &config() { return video_.config(); }
     Pipe1<&hdcmipp> &isp() { return video_.isp(); }
@@ -31,12 +35,15 @@ class Cam {
     uint32_t rawImageCLen() const { return video_.rawImageCLen(); }
 
     bool setMode(uint8_t mode, uint8_t bits = 10);
+    bool setHdr(bool on);
+    bool setHdrExposure(uint32_t longUs, uint32_t shortUs);
     bool setExposure(uint32_t us);
     bool setGain(uint32_t mDb);
     bool setExposureGain(uint32_t us, uint32_t mDb);
     uint32_t gainMdb() const;
 
     bool startCapture();
+    bool startHdrCapture();
     bool startStream();
     bool stop();
 

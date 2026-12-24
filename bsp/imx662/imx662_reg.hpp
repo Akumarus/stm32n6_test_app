@@ -191,4 +191,18 @@ namespace imx662 {
         {0x301B, 0x01}, /* ADDMODE 2x2 binning */
     };
 
+    /* Аппаратный HDR DOL 2-frame VC: два кадра (LEF/SEF1) на VC0/VC1,
+       2 lane, 15 fps после объединения. Экспозиции задаются через SHR0/SHR1. */
+    inline constexpr Reg Dol2Frame[] = {
+        {0x301A, 0x01}, /* WDMODE: DOL 2 frame mode */
+        {0x301C, 0x01}, /* THIN_V_EN: XVS subsampling для DOL */
+        {0x3030, 0x00}, /* FDG_SEL0: LCG */
+        {0x3031, 0x00}, /* FDG_SEL1: LCG */
+        {0x3032, 0x00}, /* FDG_SEL2 */
+        {0x3060, 0x51}, /* RHS1 = 81 строка (тайминг SEF1, 2 lane) */
+        {0x3061, 0x00},
+        {0x3062, 0x00},
+        {0x3400, 0x00}, /* GAIN_PGC_FIDMD: покадровое усиление действительно */
+    };
+
 } // namespace imx662

@@ -42,6 +42,9 @@ struct UiState
     uint8_t flickerIndex = 1; /* 0=off, 1=50Hz, 2=60Hz */
     bool clipWarn = false;
     bool hdr = false;
+    bool hdrAuto = false; /* Автоподбор экспозиций длинного/короткого кадра */
+    uint32_t hdrLongUs = 20000; /* Экспозиция длинного кадра HDR, мкс */
+    uint32_t hdrShortUs = 2000; /* Экспозиция короткого кадра HDR, мкс */
 };
 
 /* Меню настроек на LCD (тач GT911): список параметров слева и FPS поверх
@@ -57,8 +60,12 @@ class Ui {
     /* Обновления из App (авто-экспозиция/баланс, калибровка, BPR). */
     static void SetAutoExposure(uint32_t exposureUs, uint32_t gainCode);
     static void SetAutoWhiteBalance(uint32_t rMilli, uint32_t bMilli);
+    static void SetAutoHdrExposure(uint32_t longUs, uint32_t shortUs);
     static void SetBlcResult(bool ok, uint8_t r, uint8_t g, uint8_t b);
     static void SetBadPixelStatus(uint8_t flags, uint8_t strength, uint16_t badcnt);
     static void SetSensorName(const char *name);
+    static void SetHdrSupported(bool supported);
+    static void SetHdrTiming(uint32_t mergeMs, uint32_t encodeMs);
+    static void SetHdrDetailTiming(uint32_t dmaMs, uint32_t cpuMs);
     static void NotifyConfigChanged();
 };

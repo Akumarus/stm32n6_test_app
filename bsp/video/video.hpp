@@ -29,8 +29,41 @@ class Video {
         RETURN_IF_FALSE(pipe.config(config_));
         RETURN_IF_FALSE(pipe.enable());
         RETURN_IF_FALSE(configAddress(format));
+        hdr_ = false;
         if constexpr (Pipe == DCMIPP_PIPE2)
             RETURN_IF_FALSE(csi_.enableShare());
+        return true;
+    }
+
+    /* Настройка Pipe1 для аппаратного HDR: два чередующихся буфера
+       принимают кадры VC0/VC1 (Clear HDR). Pipe2 в этом режиме не используется. */
+    bool initHdr(const OutputResolution &res, VideoFormat format, uint32_t buffer0,
+                 uint32_t buffer1)
+    {
+        RETURN_IF_TRUE(Pipe != DCMIPP_PIPE1);
+        RETURN_IF_ZERO(buffer0);
+        RETURN_IF_ZERO(buffer1);
+        RETURN_IF_TRUE((buffer0 & 0xFu) != 0u);
+        RETURN_IF_TRUE((buffer1 & 0xFu) != 0u);
+
+        frameBuffer_ = reinterpret_cast<uint8_t *>(buffer0);
+        hdrAddr0_ = buffer0;
+        hdrAddr1_ = buffer1;
+        setFrameSize(res.width, res.height);
+
+        const IspTypes::Out fmt =
+            format == VideoFormat::Rgb565 ? IspTypes::Out::Rgb565 : IspTypes::Out::Yuv420;
+        const IspTypes::CropSize cs(res.cropStartX, res.cropStartY, res.cropWidth,
+                                    res.cropHeight);
+        const IspTypes::DownSize ds(res.cropWidth, res.cropHeight, res.width, res.height);
+        config_ = IspTypes::Config(config_, uint16_t(res.sensorWidth), uint16_t(res.sensorHeight),
+                                   res.width, res.height, fmt, cs, ds);
+
+        RETURN_IF_FALSE(csi_.applyPhyBitrate());
+        RETURN_IF_FALSE(csi_.setBits(config_.bits, true));
+        RETURN_IF_FALSE(pipe.config(config_));
+        RETURN_IF_FALSE(pipe.enable());
+        hdr_ = true;
         return true;
     }
 
@@ -38,10 +71,18 @@ class Video {
     void setPhyBitrate(uint32_t bitrate) { csi_.setPhyBitrate(bitrate); }
     bool startCapture() { return start(DCMIPP_MODE_SNAPSHOT); }
     bool startStream() { return start(DCMIPP_MODE_CONTINUOUS); }
+    bool startHdrCapture()
+    {
+        RETURN_IF_FALSE(hdr_);
+        csi_.clearReady();
+        RETURN_IF_FALSE(csi_.startHdr(Pipe, hdrAddr0_, hdrAddr1_));
+        return true;
+    }
 
     bool stop()
     {
         RETURN_IF_FALSE(csi_.stop(Pipe, Channel));
+        hdr_ = false;
         if constexpr (Pipe == DCMIPP_PIPE2)
             RETURN_IF_FALSE(csi_.disableShare());
         return true;
@@ -104,4 +145,7 @@ class Video {
     uint32_t frameHeight = 480;
     uint32_t yLen = frameWidth * frameHeight;
     uint32_t cLen = yLen / 4;
+    bool hdr_ = false;
+    uint32_t hdrAddr0_ = 0;
+    uint32_t hdrAddr1_ = 0;
 };
