@@ -28,6 +28,7 @@ class Imx335 : public Sensor {
 
   private:
     bool WriteTable(const imx335::Reg *regs, uint16_t n);
+    bool ReadVmax(uint32_t &vmax);
 
     static constexpr uint16_t Addr = 0x34;
     static constexpr uint16_t RegId = 0x3912;
@@ -45,6 +46,9 @@ class Imx335 : public Sensor {
     static constexpr uint16_t RegVmax = 0x3030;
     static constexpr uint16_t RegShr = 0x3058;
     static constexpr uint16_t RegGain = 0x30E8;
+    static constexpr uint32_t ShrMin = 9;
+    static constexpr uint32_t GainMaxMdb = 30000;
+    static constexpr uint8_t GainMaxCode = 100;
 
     uint32_t linesPerMs = 135; // строк на 1 мс (полный режим)
     uint32_t lastExposureUs = 30000;
