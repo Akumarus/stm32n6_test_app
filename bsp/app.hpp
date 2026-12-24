@@ -54,22 +54,11 @@ class App {
     bool displayGamma = false;
     uint32_t lastClipMs = 0;
 
-    /* Софт-HDR: две экспозиции и объединение в RGB565. */
-    bool hdrActive = false;
-    uint8_t hdrPhase = 0; /* 0 = long wait, 1 = short wait */
-    uint8_t hdrTarget = 0;
-    uint32_t hdrLongUs = 20000;
-    uint32_t hdrShortUs = 10000;
-    uint32_t hdrDeadlineMs = 0;
-
     void HandleConfiguration();
     void HandleBlackLevelCalibration();
     void HandleBadPixelStatus();
     void HandleVideoFrame();
     void HandleAuto(uint32_t now);
-    void HandleHdr(uint32_t now);
     void HandleClipWarn(uint32_t now);
     void HandleDisplayGamma();
-    void StopHdr();
-    void StartHdr(uint32_t now);
 };

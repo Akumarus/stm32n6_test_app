@@ -139,68 +139,6 @@ float ClampF(float v, float lo, float hi)
     return v;
 }
 
-void CombineHdr(const uint8_t *longBuf, const uint8_t *shortBuf, uint8_t *outBuf, uint32_t longUs,
-                uint32_t shortUs)
-{
-    const uint16_t *a16 = reinterpret_cast<const uint16_t *>(longBuf);
-    const uint16_t *b16 = reinterpret_cast<const uint16_t *>(shortBuf);
-    uint16_t *out = reinterpret_cast<uint16_t *>(outBuf);
-
-    /* Подгоняем яркость короткой экспозиции под длинную по средним тонам. */
-    double sumA = 0.0;
-    double sumB = 0.0;
-    uint32_t overlap = 0;
-    for (uint32_t i = 0; i < DisplayPixels; i += 3u) {
-        const uint16_t va = a16[i];
-        const uint16_t vb = b16[i];
-        const float la =
-            (0.299f * float((va >> 11) & 31u) / 31.0f + 0.587f * float((va >> 5) & 63u) / 63.0f +
-             0.114f * float(va & 31u) / 31.0f);
-        const float lb =
-            (0.299f * float((vb >> 11) & 31u) / 31.0f + 0.587f * float((vb >> 5) & 63u) / 63.0f +
-             0.114f * float(vb & 31u) / 31.0f);
-        if (la > 0.08f && la < 0.70f && lb > 0.05f) {
-            sumA += la;
-            sumB += lb;
-            ++overlap;
-        }
-    }
-
-    float scale = 1.0f;
-    if (overlap > 100u && sumB > 1e-4)
-        scale = float(sumA / sumB);
-    else
-        scale = std::pow(float(longUs) / float(shortUs > 0 ? shortUs : 1u), 0.7f);
-    scale = ClampF(scale, 1.0f, 10.0f);
-
-    for (uint32_t i = 0; i < DisplayPixels; ++i) {
-        const uint16_t va = a16[i];
-        const uint16_t vb = b16[i];
-
-        float ar = float((va >> 11) & 31u) / 31.0f;
-        float ag = float((va >> 5) & 63u) / 63.0f;
-        float ab = float(va & 31u) / 31.0f;
-        float br = float((vb >> 11) & 31u) / 31.0f;
-        float bg = float((vb >> 5) & 63u) / 63.0f;
-        float bb = float(vb & 31u) / 31.0f;
-
-        const float la = 0.299f * ar + 0.587f * ag + 0.114f * ab;
-        br = ClampF(br * scale, 0.0f, 1.0f);
-        bg = ClampF(bg * scale, 0.0f, 1.0f);
-        bb = ClampF(bb * scale, 0.0f, 1.0f);
-
-        const float w = ClampF((la - 0.65f) / 0.30f, 0.0f, 1.0f);
-        const float r = ar * (1.0f - w) + br * w;
-        const float g = ag * (1.0f - w) + bg * w;
-        const float b = ab * (1.0f - w) + bb * w;
-
-        const uint32_t r5 = uint32_t(ClampF(r, 0.0f, 1.0f) * 31.0f + 0.5f);
-        const uint32_t g6 = uint32_t(ClampF(g, 0.0f, 1.0f) * 63.0f + 0.5f);
-        const uint32_t b5 = uint32_t(ClampF(b, 0.0f, 1.0f) * 31.0f + 0.5f);
-        out[i] = uint16_t((r5 << 11) | (g6 << 5) | b5);
-    }
-}
-
 } // namespace
 
 static OutputResolution PreviewResolution(const OutputResolution &in)
@@ -288,7 +226,8 @@ void App::Init()
     {
         const UiState &st = Ui::State();
         uint32_t lut[9];
-        for (uint8_t i = 0; i < 9; ++i) lut[i] = st.contrastLut[i];
+        for (uint8_t i = 0; i < 9; ++i)
+            lut[i] = st.contrastLut[i];
         commands.OnWhiteBalance(st.wbR, st.wbG, st.wbB);
         commands.OnIspExposure(1000);
         commands.OnBlackLevel(st.blcR, st.blcG, st.blcB);
@@ -343,7 +282,6 @@ void App::Run()
     }
 
     HandleAuto(now);
-    HandleHdr(now);
     HandleClipWarn(now);
     HandleDisplayGamma();
 
@@ -367,11 +305,6 @@ void App::Run()
 void App::HandleConfiguration()
 {
     commands.ApplyPendingConfiguration(sensorMode, bitDepth, outputMode, videoFormat);
-
-    if (hdrActive) {
-        Display::ShowVideoBuffer(Display::FrameBuffer());
-        hdrActive = false;
-    }
 
     const OutputResolution res = camera.resolveOutput(outputMode, sensorMode);
     display.stop();
@@ -577,76 +510,9 @@ void App::HandleAuto(uint32_t now)
     }
 }
 
-void App::StartHdr(uint32_t now)
-{
-    const UiState &st = Ui::State();
-    const uint32_t cur = ClampExposure(st.exposureUs);
-    uint32_t longUs = FlickerStep() > 0 ? SnapExposure(cur, FlickerStep()) : cur;
-    longUs = ClampExposure(longUs);
-    if (longUs <= ExpMinUs)
-        longUs = ExpMinUs + 1;
-    uint32_t shortUs = longUs / 8u;
-    if (shortUs < ExpMinUs)
-        shortUs = ExpMinUs;
-    if (shortUs >= longUs)
-        shortUs = ExpMinUs;
-    if (shortUs >= longUs)
-        shortUs = longUs / 2u;
-
-    hdrLongUs = longUs;
-    hdrShortUs = shortUs;
-    hdrPhase = 0;
-    hdrTarget = 0;
-    hdrActive = true;
-    hdrDeadlineMs = now + SettleMs;
-    commands.OnGain(st.gainCode * 300u);
-    commands.OnExposure(hdrLongUs);
-}
-
-void App::StopHdr()
-{
-    if (!hdrActive)
-        return;
-    hdrActive = false;
-    Display::ShowVideoBuffer(Display::FrameBuffer());
-    const UiState &st = Ui::State();
-    commands.OnExposure(st.exposureUs);
-    commands.OnGain(st.gainCode * 300u);
-}
-
-void App::HandleHdr(uint32_t now)
-{
-    const bool want = Ui::State().hdr;
-    if (want && !hdrActive) {
-        StartHdr(now);
-        return;
-    }
-    if (!want && hdrActive) {
-        StopHdr();
-        return;
-    }
-    if (!hdrActive || now < hdrDeadlineMs)
-        return;
-
-    if (hdrPhase == 0) {
-        memcpy(Display::HdrLongBuffer(), Display::FrameBuffer(), DisplayBytes);
-        commands.OnExposure(hdrShortUs);
-        hdrPhase = 1;
-        hdrDeadlineMs = now + SettleMs;
-    } else {
-        uint8_t *target = Display::HdrCombineBuffer(hdrTarget);
-        CombineHdr(Display::HdrLongBuffer(), Display::FrameBuffer(), target, hdrLongUs, hdrShortUs);
-        Display::ShowVideoBuffer(target);
-        hdrTarget ^= 1u;
-        commands.OnExposure(hdrLongUs);
-        hdrPhase = 0;
-        hdrDeadlineMs = now + SettleMs;
-    }
-}
-
 void App::HandleClipWarn(uint32_t now)
 {
-    if (!Ui::State().clipWarn || hdrActive)
+    if (!Ui::State().clipWarn)
         return;
     if (now - lastClipMs < 100u)
         return;
@@ -670,8 +536,6 @@ void App::HandleClipWarn(uint32_t now)
 
 void App::HandleDisplayGamma()
 {
-    if (hdrActive)
-        return;
     const bool g = Ui::State().gammaEnable;
     if (g == displayGamma)
         return;
